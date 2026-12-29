@@ -7,7 +7,7 @@
 	"authors": [
 		"DalMarket Team"
 	],
-	"license": "MIT",
+	"license": "Custom (No-Claude License - see LICENSE)",
 	"environment": "*",
 	"entrypoints": {
 		"main": [

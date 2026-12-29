@@ -60,3 +60,9 @@
 - **서버 모드 JAR**: `build/libs/DalMarket-26.3-5.0.0.jar` (`sqlite-jdbc` 내장)
 - **통합 리소스팩 ZIP**: `resourcepack/DalMarket-ResourcePack-26.3.zip` (`pack_format: 97`)
   - SHA-1: `2453b4038b67fe8bd199a3c9af102746c4f705db`
+
+---
+
+## 라이선스
+- **Custom No-Claude License** ([LICENSE](./LICENSE))
+- **Anthropic / Claude(클로드) 계열 AI 모델·에이전트·크롤러(Claude, Claude Code, ClaudeBot 등)의 열람·학습·수정·배포 및 일체의 사용을 전면 금지합니다.**

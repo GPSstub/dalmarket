@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "dalmarket",
+	"version": "${version}",
+	"name": "DalMarket (달빛상회)",
+	"description": "대형 서버 스타일 픽셀아트 리소스팩 UI, 변동시세 상점, 유저상점, 경매장, 길드/팀, 채널 채팅, 홈/TPA, 전투 HP바를 통합 제공하는 Fabric 26.3 서버 모드",
+	"authors": [
+		"DalMarket Team"
+	],
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"kr.dalmarket.DalMarketMod"
+		]
+	},
+	"mixins": [
+		"dalmarket.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

@@ -197,6 +197,15 @@ public final class AuctionService {
 
 	public enum Sort { NEWEST, PRICE_ASC, PRICE_DESC }
 	public List<Listing> searchActive(ListingType type, String query, Sort sort, int page, int size) {
+		return search(type,query,sort,page,size,size,null);
+	}
+
+	/** Fetch one extra result without shifting the next page offset. */
+	public List<Listing> searchPage(ListingType type,String query,Sort sort,int page,int size,UUID seller) {
+		return search(type,query,sort,page,size,size+1,seller);
+	}
+
+	private List<Listing> search(ListingType type,String query,Sort sort,int page,int size,int limit,UUID seller) {
 		String order = switch(sort) {
 			case NEWEST -> "created_at DESC";
 			case PRICE_ASC -> "(CAST(CASE WHEN highest_bid > 0 THEN highest_bid ELSE price END AS REAL)/item_count) ASC";
@@ -205,9 +214,9 @@ public final class AuctionService {
 		String q = query == null ? "" : query.strip().toLowerCase(java.util.Locale.ROOT);
 		return db.inTransaction(conn -> {
 			List<Listing> out = new ArrayList<>();
-			try (PreparedStatement ps=conn.prepareStatement("SELECT * FROM listings WHERE status='ACTIVE' AND listing_type=? AND expires_at>? AND (instr(lower(item_name),?)>0 OR instr(lower(item_id),?)>0) ORDER BY "+order+", id DESC LIMIT ? OFFSET ?")) {
-				ps.setString(1,type.name()); ps.setLong(2,System.currentTimeMillis()); ps.setString(3,q); ps.setString(4,q);
-				ps.setInt(5,size); ps.setInt(6,Math.max(0,page)*size);
+			try (PreparedStatement ps=conn.prepareStatement("SELECT * FROM listings WHERE status='ACTIVE' AND " + (seller==null ? "listing_type=?" : "seller_uuid=?") + " AND expires_at>? AND (instr(lower(item_name),?)>0 OR instr(lower(item_id),?)>0) ORDER BY "+order+", id DESC LIMIT ? OFFSET ?")) {
+				ps.setString(1,seller==null?type.name():seller.toString()); ps.setLong(2,System.currentTimeMillis()); ps.setString(3,q); ps.setString(4,q);
+				ps.setInt(5,limit); ps.setInt(6,Math.max(0,page)*size);
 				try(ResultSet rs=ps.executeQuery()){while(rs.next())out.add(mapListing(rs));}
 			}
 			return out;

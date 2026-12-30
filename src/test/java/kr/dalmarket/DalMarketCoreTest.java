@@ -225,6 +225,23 @@ class DalMarketCoreTest {
     }
 
 	@Test
+	void marketPageFiltersOwnerAndKeepsLookaheadOnNextPage() {
+		UUID seller=UUID.randomUUID();
+		var type=AuctionService.ListingType.USER_SHOP;
+		for(int i=1;i<=3;i++)
+			assertTrue(auction.createListing(type,seller,"Seller","minecraft:diamond","보석",1,"{}",1000L*i)>0);
+		var first=auction.searchPage(type,"보석",AuctionService.Sort.PRICE_ASC,0,2,seller);
+		assertEquals(3,first.size());
+		assertEquals(1000L,first.get(0).price());
+		var last=auction.searchPage(type,"diamond",AuctionService.Sort.PRICE_ASC,1,2,seller);
+		assertEquals(1,last.size());
+		assertEquals(first.get(2).id(),last.get(0).id());
+		assertTrue(auction.searchPage(type,"",AuctionService.Sort.NEWEST,0,2,UUID.randomUUID()).isEmpty());
+		assertTrue(auction.searchPage(type,"gold",AuctionService.Sort.NEWEST,0,2,seller).isEmpty());
+		assertEquals(3000L,auction.searchPage(type,"",AuctionService.Sort.PRICE_DESC,0,2,null).get(0).price());
+	}
+
+	@Test
 	void guildRolesVaultLevelAndCombatSafeKnightSummon() {
 		UUID leader = UUID.randomUUID();
 		UUID knight = UUID.randomUUID();

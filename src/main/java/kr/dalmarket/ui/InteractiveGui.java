@@ -29,6 +29,9 @@ public final class InteractiveGui {
 
 	private final int rows;
 	private final Component title;
+	private boolean themedCards;
+	InteractiveGui themedCards(boolean enabled) { themedCards=enabled; return this; }
+	boolean themedCards() { return themedCards; }
 	private final SimpleContainer container;
 	private final Map<Integer, ClickHandler> handlers = new HashMap<>();
 	private String screenKey;

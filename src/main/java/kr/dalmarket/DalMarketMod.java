@@ -155,7 +155,7 @@ public class DalMarketMod implements ModInitializer {
 			this.extras = new kr.dalmarket.ui.LunaExtras(db,auction);
 			this.screens.connectFeatures(vaults,trades,extras);
 		} catch (Exception e) {
-			throw new RuntimeException("Failed to initialize DalMarket 5.0 SQLite core", e);
+			throw new RuntimeException("Failed to initialize DalMarket 6.0.2 SQLite core", e);
 		}
 
 		// 1. Register commands
@@ -173,7 +173,7 @@ public class DalMarketMod implements ModInitializer {
 			quests.pruneOldQuests(7);
 			guilds.pruneExpiredBuffs();
 			webAdmin.start(server);
-			LOGGER.info("DalMarket (달빛상회) 6.0.1 ready on Minecraft 26.3!");
+			LOGGER.info("DalMarket (달빛상회) 6.0.2 ready on Minecraft 26.3!");
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			// Safe shutdown order: cancel trades -> flush open vaults -> stop web admin -> close SQLite DB
@@ -510,7 +510,7 @@ public class DalMarketMod implements ModInitializer {
 			}
 		});
 
-		LOGGER.info("DalMarket (달빛상회) 5.0 initialized.");
+		LOGGER.info("DalMarket (달빛상회) 6.0.2 initialized.");
 	}
 }
 

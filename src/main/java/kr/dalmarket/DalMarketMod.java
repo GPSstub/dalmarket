@@ -129,7 +129,7 @@ public class DalMarketMod implements ModInitializer {
 			this.bounties.setPermanentLevels(permLevels);
 			this.bounties.setTitles(titles);
 			this.achievements = new AchievementService(db, economy, titles);
-			this.angelHearts = new AngelHeartService(db);
+			this.angelHearts = new AngelHeartService(db, achievements);
 			this.quests = new QuestService(db, economy, titles);
 			this.gacha = new GachaService(db, economy, auction, titles);
 			this.hud = new ServerHudManager(settings, guilds, titles, combat, bounties);

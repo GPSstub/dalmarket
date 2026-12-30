@@ -49,10 +49,16 @@ public final class AngelHeartService {
 	public static final Identifier HEALTH_MODIFIER_ID = Identifier.fromNamespaceAndPath("dalmarket", "angel_heart_bonus");
 
 	private final DatabaseManager db;
+	private final AchievementService achievements;
 	private final Map<UUID, Integer> bonusHeartsCache = new ConcurrentHashMap<>();
 
 	public AngelHeartService(DatabaseManager db) {
+		this(db, null);
+	}
+
+	public AngelHeartService(DatabaseManager db, AchievementService achievements) {
 		this.db = db;
+		this.achievements = achievements;
 		INSTANCE = this;
 	}
 
@@ -186,6 +192,10 @@ public final class AngelHeartService {
 		}
 		if (player.getHealth() > player.getMaxHealth()) {
 			player.setHealth(player.getMaxHealth());
+		}
+		// Invoked after consumption, on login, and after respawn; unlock is idempotent.
+		if (achievements != null) {
+			achievements.checkAngelHeartMax(player, hearts);
 		}
 	}
 

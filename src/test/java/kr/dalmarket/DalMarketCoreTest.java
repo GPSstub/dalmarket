@@ -107,6 +107,22 @@ class DalMarketCoreTest {
 	}
 
 	@Test
+	void joinBannerRequiresEquippedAnnouncingTitleEvenForFameLeader() {
+		UUID p=UUID.randomUUID();
+		bounties.setFame(p,"Leader",200_000_000L);
+		assertTrue(bounties.getExclusiveFameTitle(p).isPresent());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.grantTitle(p,"warden_nemesis",false).success());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.equipTitle(p,"warden_nemesis").success());
+		assertEquals("warden_nemesis",titles.getJoinAnnouncementTitle(p).orElseThrow().key());
+		titles.unequipTitle(p);
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.grantTitle(p,"moon",true).success());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+	}
+
+	@Test
 	void economyTransferAndRankingAndValidation() {
 		UUID a = UUID.randomUUID();
 		UUID b = UUID.randomUUID();
@@ -174,7 +190,7 @@ class DalMarketCoreTest {
 		economy.deposit(buyer1, "Buyer1", 10_000, "TEST", "seed");
 		economy.deposit(buyer2, "Buyer2", 10_000, "TEST", "seed");
 
-		long id = auction.createListing(AuctionService.ListingType.AUCTION, seller, "Seller",
+		long id = auction.createListing(AuctionService.ListingType.USER_SHOP, seller, "Seller",
 			"minecraft:diamond_sword", "전설의 검", 1, "{id:\"minecraft:diamond_sword\",count:1}", 2000);
 		assertTrue(id > 0);
 
@@ -195,6 +211,50 @@ class DalMarketCoreTest {
 		assertEquals(1, mails.size());
 		assertNotNull(auction.claimMail(mails.get(0).id(), buyer1));
 		assertNull(auction.claimMail(mails.get(0).id(), buyer1));
+	}
+
+    @Test
+    void pureAuctionEscrowRefundAndSettlement() {
+        UUID seller=UUID.randomUUID(), a=UUID.randomUUID(), b=UUID.randomUUID();
+        economy.ensureAccount(seller,"Seller");
+        economy.deposit(a,"A",10_000,"TEST","seed");
+        economy.deposit(b,"B",10_000,"TEST","seed");
+        long a0=economy.getBalance(a), b0=economy.getBalance(b), s0=economy.getBalance(seller);
+        long id=auction.createListing(AuctionService.ListingType.AUCTION,seller,"Seller","minecraft:diamond","Diamond",1,"{}",2000);
+        assertTrue(id>0);
+        assertFalse(auction.buyout(id,a,"A").success());
+        assertTrue(auction.bid(id,a,"A",2000).success());
+        assertEquals(a0-2000,economy.getBalance(a));
+        assertFalse(auction.cancelListing(id,seller,false).success());
+        assertTrue(auction.bid(id,b,"B",3000).success());
+        assertEquals(a0,economy.getBalance(a));
+        assertEquals(b0-3000,economy.getBalance(b));
+        db.inTransactionVoid(conn -> {
+            try (PreparedStatement ps=conn.prepareStatement("UPDATE listings SET expires_at=0 WHERE id=?")) {
+                ps.setLong(1,id); ps.executeUpdate();
+            }
+        });
+        assertEquals(1,auction.expireOldListings());
+        assertEquals(0,auction.expireOldListings());
+        assertEquals(s0+2910,economy.getBalance(seller));
+        assertEquals(1,auction.getUnclaimedMail(b).size());
+    }
+
+	@Test
+	void marketPageFiltersOwnerAndKeepsLookaheadOnNextPage() {
+		UUID seller=UUID.randomUUID();
+		var type=AuctionService.ListingType.USER_SHOP;
+		for(int i=1;i<=3;i++)
+			assertTrue(auction.createListing(type,seller,"Seller","minecraft:diamond","보석",1,"{}",1000L*i)>0);
+		var first=auction.searchPage(type,"보석",AuctionService.Sort.PRICE_ASC,0,2,seller);
+		assertEquals(3,first.size());
+		assertEquals(1000L,first.get(0).price());
+		var last=auction.searchPage(type,"diamond",AuctionService.Sort.PRICE_ASC,1,2,seller);
+		assertEquals(1,last.size());
+		assertEquals(first.get(2).id(),last.get(0).id());
+		assertTrue(auction.searchPage(type,"",AuctionService.Sort.NEWEST,0,2,UUID.randomUUID()).isEmpty());
+		assertTrue(auction.searchPage(type,"gold",AuctionService.Sort.NEWEST,0,2,seller).isEmpty());
+		assertEquals(3000L,auction.searchPage(type,"",AuctionService.Sort.PRICE_DESC,0,2,null).get(0).price());
 	}
 
 	@Test
@@ -370,6 +430,9 @@ class DalMarketCoreTest {
 		assertFalse(bounties.placeBounty(issuer1, "Issuer1", target, "Target", -5_000).success());
 		assertFalse(bounties.placeBounty(issuer1, "Issuer1", target, "Target", Long.MAX_VALUE).success());
 
+		assertFalse(bounties.placeBounty(issuer1, "Issuer1", target, "Target", 2_000).success());
+		assertTrue(guilds.createGuild(issuer1, "Issuer1", "IssuerGuild1", "I1").success());
+		assertTrue(guilds.createGuild(issuer2, "Issuer2", "IssuerGuild2", "I2").success());
 		// Valid placement charges 5% fee on top (2,000 + 100 = 2,100)
 		long balBefore = economy.getBalance(issuer1);
 		var p1 = bounties.placeBounty(issuer1, "Issuer1", target, "Target", 2_000);
@@ -543,17 +606,17 @@ class DalMarketCoreTest {
 	void gachaCostsFreeTicketHardPityDuplicateTitleAndMailboxDelivery() {
 		// 1. Insufficient balance rejected (and does not lock cooldown)
 		UUID broke = UUID.randomUUID();
-		economy.ensureAccount(broke, "Broke"); // starts at 1,000 < 1,500
+		economy.ensureAccount(broke, "Broke"); // starts below 30,000
 		assertFalse(gacha.pull(broke, "Broke", 1, true).success());
-		economy.deposit(broke, "Broke", 500, "TEST", "topup"); // now 1,500
+		economy.deposit(broke, "Broke", GachaService.SINGLE_COST, "TEST", "topup"); // now sufficient
 		var singleOk = gacha.pull(broke, "Broke", 1, true);
 		assertTrue(singleOk.success(), "Failed balance check should not trigger cooldown");
 		assertEquals(1, singleOk.entries().size());
 		assertEquals(1, singleOk.stats().totalPulls());
 
-		// 2. 5x pull costs 7,000 달빛
+		// 2. 5x pull costs 140,000 달빛
 		UUID whale = UUID.randomUUID();
-		economy.deposit(whale, "Whale", 10_000, "TEST", "seed");
+		economy.deposit(whale, "Whale", GachaService.MULTI_COST, "TEST", "seed");
 		var multi = gacha.pull(whale, "Whale", 5, false);
 		assertTrue(multi.success());
 		assertEquals(5, multi.entries().size());
@@ -562,16 +625,16 @@ class DalMarketCoreTest {
 		long mailRewards = multi.entries().stream().filter(e -> e.mailId() > 0).count();
 		assertEquals(mailRewards, auction.getUnclaimedMail(whale).size());
 
-		// 3. Free ticket usage (0 money deducted) + 40-pull hard SSR pity guarantee
+		// 3. Free ticket usage (0 money deducted) + 90-pull hard SSR pity guarantee
 		UUID pityPlayer = UUID.randomUUID();
 		economy.ensureAccount(pityPlayer, "PityUser");
 		long startBal = economy.getBalance(pityPlayer);
-		// Pre-grant SSR title to verify duplicate cashback if title rolls, and set pity=39 + 1 free ticket
+		// Pre-grant SSR title to verify duplicate cashback if title rolls, and set pity=89 + 1 free ticket
 		titles.grantTitle(pityPlayer, "moonlight_blessed", false);
 		db.inTransactionVoid(conn -> {
 			try (PreparedStatement ps = conn.prepareStatement("""
 				INSERT INTO player_gacha_stats (uuid, pity_count, total_pulls, free_tickets, updated_at)
-				VALUES (?, 39, 39, 1, ?)
+				VALUES (?, 89, 89, 1, ?)
 			""")) {
 				ps.setString(1, pityPlayer.toString());
 				ps.setLong(2, System.currentTimeMillis());
@@ -583,7 +646,7 @@ class DalMarketCoreTest {
 		assertTrue(pityRes.usedTicket());
 		assertEquals(0, pityRes.stats().freeTickets());
 		assertEquals(0, pityRes.stats().pityCount(), "Pity must reset to 0 on SSR");
-		assertEquals(40, pityRes.stats().totalPulls());
+		assertEquals(90, pityRes.stats().totalPulls());
 		var entry = pityRes.entries().get(0);
 		assertEquals(GachaService.Rarity.SSR, entry.rarity());
 		assertTrue(entry.pityTriggered());
@@ -603,7 +666,7 @@ class DalMarketCoreTest {
 			db.inTransactionVoid(conn -> {
 				try (PreparedStatement ps = conn.prepareStatement("""
 					INSERT INTO player_gacha_stats (uuid, pity_count, total_pulls, free_tickets, updated_at)
-					VALUES (?, 39, 39, 1, ?)
+					VALUES (?, 89, 89, 1, ?)
 				""")) {
 					ps.setString(1, u.toString());
 					ps.setLong(2, System.currentTimeMillis());
@@ -826,6 +889,9 @@ class DalMarketCoreTest {
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_shop.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_summon.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_friend.json"));
+			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_angel_heart_max.json"));
+			assertNotNull(zf.getEntry("assets/angel/models/item/heart_2d.json"));
+			assertNotNull(zf.getEntry("assets/angel/textures/item/heart_2d.png"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_warden_barehand.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_all_legend.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/textures/item/ui/ach_all_legend.png"));
@@ -1225,3 +1291,4 @@ class DalMarketCoreTest {
 		}
 	}
 }
+

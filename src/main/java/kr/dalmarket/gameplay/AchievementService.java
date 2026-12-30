@@ -46,6 +46,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * the meta [전설] capstone achievement, and the 24h-cooldown Legend resurrection passive (5s full invulnerability).
  */
 public final class AchievementService {
+	public static volatile AchievementService INSTANCE;
+
 	// Original 3 built-ins
 	public static final String ACH_WARDEN_BAREHAND = "warden_barehand";
 	public static final String ACH_NETHERITE_BEACON = "netherite_beacon";
@@ -65,6 +67,11 @@ public final class AchievementService {
 	// Independent Angel Heart capstone (does not change existing Legend requirements).
 	public static final String ACH_ANGEL_HEART_MAX = "angel_heart_max";
 	public static final String TITLE_RAPHAEL_DESCENT = "raphael_descent";
+
+	// Warden Nemesis title (10% on Wither kill -> Darkness immunity + 5x damage vs Warden)
+	public static final String TITLE_WARDEN_NEMESIS = "warden_nemesis";
+	public static final double WARDEN_NEMESIS_WITHER_DROP_CHANCE = 0.10;
+	public static final float WARDEN_NEMESIS_DAMAGE_MULT = 5.0f;
 
 	// Meta capstone achievement -> grants [전설] title
 	public static final String ACH_ALL_LEGEND = "all_legend";
@@ -121,6 +128,11 @@ public final class AchievementService {
 
 	private record LadderPlacement(BlockPos pos, long placedAtMs) {}
 
+	private static final class WardenFightRecord {
+		UUID soleAttacker;
+		boolean disqualified;
+	}
+
 	private final DatabaseManager db;
 	private final EconomyService economy;
 	private final TitleService titles;
@@ -130,15 +142,17 @@ public final class AchievementService {
 	private final Map<UUID, AtomicInteger> pendingMineFlush = new ConcurrentHashMap<>();
 	private final Map<UUID, Set<String>> trimCache = new ConcurrentHashMap<>();
 
-	// Runtime-only trackers (ladder clutch & 5s legend invulnerability)
+	// Runtime-only trackers (ladder clutch, 5s legend invulnerability, solo barehand warden fights)
 	private final Map<UUID, Double> peakAirY = new ConcurrentHashMap<>();
 	private final Map<UUID, LadderPlacement> recentLadderPlace = new ConcurrentHashMap<>();
 	private final Map<UUID, Long> legendInvulnerableUntil = new ConcurrentHashMap<>();
+	private final Map<UUID, WardenFightRecord> wardenFights = new ConcurrentHashMap<>();
 
 	public AchievementService(DatabaseManager db, EconomyService economy, TitleService titles) {
 		this.db = db;
 		this.economy = economy;
 		this.titles = titles;
+		INSTANCE = this;
 		seedBuiltins();
 	}
 
@@ -146,7 +160,7 @@ public final class AchievementService {
 		long now = System.currentTimeMillis();
 		db.inTransactionVoid(conn -> {
 			Object[][] builtins = {
-				{ACH_WARDEN_BAREHAND, "심연의 맨손 정복자", "맨손(빈 손) 직접 타격으로 워든을 처치하세요!", "warden_barehand", 100_000L, "minecraft:sculk_catalyst", 1},
+				{ACH_WARDEN_BAREHAND, "심연의 맨손 정복자", "포션 버프 허용! 혼자 처음부터 끝까지 빈손(주먹) 직접 타격으로만 워든을 처치하세요!", "warden_barehand", 100_000L, "minecraft:sculk_catalyst", 1},
 				{ACH_NETHERITE_BEACON, "네더라이트 신호기의 군주", "4단 풀 네더라이트 블록(164개) 신호기를 완성하세요!", "netherite_beacon", 250_000L, "minecraft:beacon", 1},
 				{ACH_WEALTH_10M, "황금제국의 지배자", "보유 잔액 10,000,000 달빛을 달성하세요!", "wealth_10m", 0L, "minecraft:gold_block", 1},
 				{ACH_ALL_TRIM_NETHERITE, "모든 형판 네더라이트 풀세트", "모든 바닐라 갑옷 형판의 네더라이트 갑옷 풀세트를 수집하세요!", null, 300_000L, "minecraft:netherite_chestplate", 1},
@@ -178,6 +192,11 @@ public final class AchievementService {
 					ps.addBatch();
 				}
 				ps.executeBatch();
+			}
+			try (PreparedStatement q=conn.prepareStatement("UPDATE achievements SET description=? WHERE ach_key=? AND is_builtin=1")) {
+				q.setString(1,(String)builtins[0][2]);
+				q.setString(2,ACH_WARDEN_BAREHAND);
+				q.executeUpdate();
 			}
 		});
 	}
@@ -561,22 +580,24 @@ public final class AchievementService {
 			? titles.getTitleDef(unlockedDef.rewardTitleKey()).orElse(null)
 			: null;
 
-		MutableComponent broadcast = Component.empty()
-			.append(Component.literal("★ [전설 업적 달성!] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
-			.append(Component.literal(player.getName().getString()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
-			.append(Component.literal("님이 업적 [").withStyle(ChatFormatting.YELLOW))
+		// Anonymous server-wide announcement (does NOT reveal achiever's nickname)
+		MutableComponent serverBroadcast = Component.empty()
+			.append(Component.literal("★ [업적 달성!] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+			.append(Component.literal("서버에 업적 [").withStyle(ChatFormatting.YELLOW))
 			.append(Component.literal(unlockedDef.title()).withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD))
-			.append(Component.literal("]을(를) 달성했습니다!").withStyle(ChatFormatting.YELLOW));
+			.append(Component.literal("]의 새로운 획득자가 나타났습니다!").withStyle(ChatFormatting.YELLOW));
 		if (rewardTitle != null) {
-			broadcast.append(Component.literal(" 보상 칭호: ").withStyle(ChatFormatting.GRAY))
+			serverBroadcast.append(Component.literal(" 보상 칭호: ").withStyle(ChatFormatting.GRAY))
 				.append(UiTheme.formatTitleComponent(rewardTitle));
 		}
 
 		if (server != null) {
-			server.getPlayerList().broadcastSystemMessage(broadcast, false);
+			server.getPlayerList().broadcastSystemMessage(serverBroadcast, false);
 		} else {
-			player.sendSystemMessage(broadcast);
+			player.sendSystemMessage(serverBroadcast);
 		}
+		player.sendSystemMessage(Component.literal("★ [업적 달성!] 업적 [" + unlockedDef.title() + "]을(를) 달성했습니다!")
+			.withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
 		if (unlockedDef.rewardMoney() > 0) {
 			player.sendSystemMessage(Component.literal("✦ 업적 보상: " + EconomyService.formatMoney(unlockedDef.rewardMoney()) + " 지급!").withStyle(ChatFormatting.GREEN));
 		}
@@ -670,17 +691,103 @@ public final class AchievementService {
 	}
 
 	// =========================================================================
+	// [워든 대항마] Title Passive: Darkness Immunity + 5x Damage vs Warden (10% on Wither kill)
+	// =========================================================================
+
+	public boolean hasWardenNemesisEquipped(UUID playerUuid) {
+		if (playerUuid == null) return false;
+		return titles.getEquippedTitle(playerUuid)
+			.map(t -> TITLE_WARDEN_NEMESIS.equals(t.key()))
+			.orElse(false);
+	}
+
+	public static boolean isWardenNemesisEquipped(UUID playerUuid) {
+		AchievementService inst = INSTANCE;
+		return inst != null && inst.hasWardenNemesisEquipped(playerUuid);
+	}
+
+	public boolean tryGrantWardenNemesisOnWitherKill(ServerPlayer killer) {
+		if (killer == null || killer.isCreative() || killer.isSpectator()) return false;
+		UUID uuid = killer.getUUID();
+		boolean alreadyOwned = titles.getOwnedTitles(uuid).stream()
+			.anyMatch(ot -> TITLE_WARDEN_NEMESIS.equals(ot.def().key()));
+		if (alreadyOwned) return false;
+		if (java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= WARDEN_NEMESIS_WITHER_DROP_CHANCE) {
+			return false;
+		}
+		var res = titles.grantTitle(uuid, TITLE_WARDEN_NEMESIS, false);
+		if (!res.success()) return false;
+		UiTheme.playPrivateSound(killer, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.15f);
+		killer.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, killer.getX(), killer.getY() + 1.0, killer.getZ(), 35, 0.6, 0.7, 0.6, 0.15);
+		killer.sendSystemMessage(Component.literal("✦ [칭호 획득!] 위더 처치로 [워든 대항마] 칭호를 획득했습니다! (장착 시 어둠 면역 + 워든 피해 5배, /칭호 로 장착)")
+			.withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
+		return true;
+	}
+
+	// =========================================================================
 	// Built-in Triggers (12 Achievements)
 	// =========================================================================
 
-	// 1. Warden bare-handed
+	// 1. Warden bare-handed (solo from start to finish, empty hand direct melee only; potion buffs allowed)
+	public void recordWardenDamage(Warden warden, DamageSource source) {
+		if (warden == null || source == null) return;
+		UUID attackerUuid = null;
+		boolean validHit = false;
+		if (source.getEntity() instanceof ServerPlayer sp
+			&& !sp.isCreative()
+			&& !sp.isSpectator()
+			&& source.isDirect()
+			&& source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
+			&& sp.getMainHandItem().isEmpty()) {
+			attackerUuid = sp.getUUID();
+			validHit = true;
+		}
+		recordWardenDamageCore(warden.getUUID(), attackerUuid, validHit);
+	}
+
+	public void recordWardenDamageCore(UUID wardenUuid, UUID attackerUuid, boolean validBarehandHit) {
+		if (wardenUuid == null) return;
+		WardenFightRecord rec = wardenFights.computeIfAbsent(wardenUuid, k -> new WardenFightRecord());
+		synchronized (rec) {
+			if (!validBarehandHit || attackerUuid == null) {
+				rec.disqualified = true;
+				return;
+			}
+			if (rec.soleAttacker == null) {
+				rec.soleAttacker = attackerUuid;
+			} else if (!rec.soleAttacker.equals(attackerUuid)) {
+				rec.disqualified = true;
+			}
+		}
+	}
+
+	public boolean isWardenEligibleForBarehand(UUID wardenUuid, UUID killerUuid) {
+		if (wardenUuid == null || killerUuid == null) return false;
+		WardenFightRecord rec = wardenFights.remove(wardenUuid);
+		if (rec == null) return false;
+		synchronized (rec) {
+			return !rec.disqualified && killerUuid.equals(rec.soleAttacker);
+		}
+	}
+
+	public void clearWardenFight(UUID wardenUuid) {
+		if (wardenUuid != null) {
+			wardenFights.remove(wardenUuid);
+		}
+	}
+
 	public void checkWardenBarehand(ServerPlayer killer, LivingEntity victim, DamageSource source) {
-		if (killer == null || victim == null || source == null) return;
-		if (!(victim instanceof Warden)) return;
-		if (killer.isCreative() || killer.isSpectator()) return;
-		if (!killer.getMainHandItem().isEmpty()) return;
-		if (!source.isDirect()) return;
-		unlock(killer, ACH_WARDEN_BAREHAND);
+		if (!(victim instanceof Warden warden)) return;
+		if (killer == null || source == null
+			|| killer.isCreative() || killer.isSpectator()
+			|| !killer.getMainHandItem().isEmpty()
+			|| !source.isDirect() || !source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)) {
+			clearWardenFight(warden.getUUID());
+			return;
+		}
+		if (isWardenEligibleForBarehand(warden.getUUID(), killer.getUUID())) {
+			unlock(killer, ACH_WARDEN_BAREHAND);
+		}
 	}
 
 	// 2. Full 4-tier Netherite Beacon

@@ -294,6 +294,7 @@ public final class BountyService {
 		if (issuerUuid.equals(targetUuid)) {
 			return new PlaceResult(false, "자기 자신에게는 현상금을 걸 수 없습니다.", 0L, 0L);
 		}
+		if (guilds.getGuildByPlayer(issuerUuid).isEmpty()) return new PlaceResult(false, "길드 가입자만 현상금을 등록할 수 있습니다.",0L,0L);
 		if (amount < MIN_BOUNTY) {
 			return new PlaceResult(false, "최소 현상금은 " + EconomyService.formatMoney(MIN_BOUNTY) + "입니다.", 0L, 0L);
 		}
@@ -351,14 +352,15 @@ public final class BountyService {
 			}
 
 			try (PreparedStatement ps = conn.prepareStatement("""
-				INSERT INTO bounty_contributions (target_uuid, issuer_uuid, issuer_name, amount, created_at)
-				VALUES (?, ?, ?, ?, ?)
+				INSERT INTO bounty_contributions (target_uuid, issuer_uuid, issuer_name, amount, created_at, issuer_guild)
+				VALUES (?, ?, ?, ?, ?, (SELECT g.name FROM guilds g JOIN guild_members m ON g.id=m.guild_id WHERE m.uuid=?))
 			""")) {
 				ps.setString(1, targetUuid.toString());
 				ps.setString(2, issuerUuid.toString());
 				ps.setString(3, issuerName);
 				ps.setLong(4, amount);
 				ps.setLong(5, now);
+				ps.setString(6, issuerUuid.toString());
 				ps.executeUpdate();
 			}
 
@@ -370,6 +372,18 @@ public final class BountyService {
 			placeCooldowns.put(issuerUuid, now + PLACE_COOLDOWN_MS);
 		}
 		return result;
+	}
+
+	public record Contribution(String issuerName,String guildName,long amount) {}
+	public List<Contribution> getContributions(UUID target) {
+		return db.inTransaction(conn -> {
+			List<Contribution> result = new ArrayList<>();
+			try(PreparedStatement ps=conn.prepareStatement("SELECT issuer_name, COALESCE(issuer_guild,'이전 기록'), amount FROM bounty_contributions WHERE target_uuid=? ORDER BY created_at DESC")){
+				ps.setString(1,target.toString());
+				try(ResultSet rs=ps.executeQuery()){while(rs.next())result.add(new Contribution(rs.getString(1),rs.getString(2),rs.getLong(3)));}
+			}
+			return result;
+		});
 	}
 
 	public Optional<BountyEntry> getBounty(UUID targetUuid) {
@@ -474,3 +488,4 @@ public final class BountyService {
 		});
 	}
 }
+

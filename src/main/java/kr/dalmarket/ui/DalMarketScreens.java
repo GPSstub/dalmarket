@@ -1,6 +1,13 @@
 package kr.dalmarket.ui;
 
 import kr.dalmarket.economy.AuctionService;
+import kr.dalmarket.economy.VaultService;
+import kr.dalmarket.economy.TradeSessionManager;
+import kr.dalmarket.gameplay.AngelHeartService;
+import net.minecraft.world.item.component.ResolvableProfile;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import kr.dalmarket.economy.BountyService;
 import kr.dalmarket.economy.DynamicMarketService;
 import kr.dalmarket.economy.EconomyService;
@@ -78,10 +85,10 @@ public final class DalMarketScreens {
 	}
 
 	public enum RankTab {
-		WEALTH("재산 TOP", Items.GOLD_INGOT, 0xFACC15),
+		
 		GUILD("길드 TOP", Items.SHIELD, 0x60A5FA),
-		BOUNTY("현상금 TOP", Items.DIAMOND_SWORD, 0xFB7185),
-		SKILLS("생활 스킬 TOP", Items.DIAMOND_PICKAXE, 0x4ADE80),
+		FAME("명성", Items.DIAMOND_SWORD, 0xFB7185),
+		LEVEL("레벨", Items.EXPERIENCE_BOTTLE, 0xFACC15),
 		CHECKIN("연속 출석 TOP", Items.NETHER_STAR, 0xF472B6);
 
 		public final String label;
@@ -115,6 +122,48 @@ public final class DalMarketScreens {
 	private final AchievementService achievements;
 	private final PermanentLevelService permLevels;
 	private final boolean yatpaLoaded;
+	private VaultService vaults;
+	private TradeSessionManager trades;
+	private LunaExtras extras;
+	private final Map<UUID,String> shopSearch = new ConcurrentHashMap<>();
+	private final Map<UUID,String> listingSearch = new ConcurrentHashMap<>();
+	private final Map<UUID,AuctionService.Sort> listingSort = new ConcurrentHashMap<>();
+	public void connectFeatures(VaultService v,TradeSessionManager t,LunaExtras e){vaults=v;trades=t;extras=e;}
+	private InteractiveGui panel(ServerPlayer player,String glyph,String title){
+		boolean themed=rp(player);
+		return new InteractiveGui(6,UiTheme.containerTitle(glyph,title,themed)).themedCards(themed);
+	}
+	private ItemStack named(Item item,String label,int color,List<Component> lore){return UiTheme.itemCard(new ItemStack(item),label,color,lore);}
+	private ItemStack head(UUID uuid,String label,int color,List<Component> lore){
+		ItemStack head=new ItemStack(Items.PLAYER_HEAD);
+		head.set(DataComponents.PROFILE,ResolvableProfile.createUnresolved(uuid));
+		return UiTheme.itemCard(head,label,color,lore);
+	}
+	private void card(InteractiveGui gui,int r0,int c0,int r1,int c1,Item item,String label,Consumer<ServerPlayer> action){
+		mainCard(gui,r0,c0,r1,c1,item,label,gui.themedCards(),action);
+
+
+	}
+	private void btn(InteractiveGui gui,int slot,Item item,String label,Consumer<ServerPlayer> action){
+		gui.setButton(slot,named(item,label,0xA9C9FF,List.of()),(p,b,i)->action.accept(p));
+	}
+	private void back(InteractiveGui gui,Consumer<ServerPlayer> action){btn(gui,45,Items.ARROW,"뒤로 가기",action);}
+	private void msg(ServerPlayer p,String s,boolean ok){p.sendSystemMessage(Component.literal(s).withStyle(ok?ChatFormatting.GREEN:ChatFormatting.RED));}
+	private void inputNumber(ServerPlayer p,String title,long min,long max,java.util.function.BiConsumer<ServerPlayer,Long> action,Consumer<ServerPlayer> cancel){
+		TextPrompt.open(p,title,"",(sp,value)->{
+			try {long n=Long.parseLong(value.replace(",","").strip()); if(n<min||n>max)throw new NumberFormatException(); action.accept(sp,n);}
+			catch (NumberFormatException e){msg(sp,"유효한 금액/수량을 입력하세요.",false);cancel.accept(sp);}
+		});
+	}
+	private void choosePlayer(ServerPlayer p,String title, BiConsumer<ServerPlayer,ServerPlayer> action,Consumer<ServerPlayer> backTo){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_LIST,title); int slot=0;
+		for(ServerPlayer target:p.level().getServer().getPlayerList().getPlayers()){
+			if(target.getUUID().equals(p.getUUID())||slot>=45)continue;
+			gui.setButton(slot++,head(target.getUUID(),target.getName().getString(),0xA9C9FF,List.of()),(sp,b,i)->action.accept(sp,target));
+		}
+		if(slot==0)gui.setDisplay(22,named(Items.PAPER,"선택할 유저가 없습니다",0xCBD5E1,List.of()));
+		back(gui,backTo);gui.open(p);
+	}
 	private final Set<UUID> bulkModePlayers = ConcurrentHashMap.newKeySet();
 
 	public DalMarketScreens(EconomyService economy, DynamicMarketService market, AuctionService auction,
@@ -153,313 +202,151 @@ public final class DalMarketScreens {
 	// 1. 통합 메뉴 (Hub)
 	// =========================================================================
 	public void openHub(ServerPlayer player) {
-		boolean rp = rp(player);
-		economy.ensureAccount(player.getUUID(), player.getName().getString());
-		long balance = economy.getBalance(player.getUUID());
-		int mailCount = auction.getUnclaimedMail(player.getUUID()).size();
-		Optional<GuildService.GuildInfo> guild = guilds.getGuildByPlayer(player.getUUID());
-		Optional<TeamService.Team> team = teams.getTeam(player.getUUID());
-		PlayerSettingsService.Settings st = settings.get(player.getUUID());
-
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_HUB, "달빛상회 통합 메뉴", rp))
-			.withKey("hub");
-
-		// Row 0: 3 Wide Quick Action Pills (0..2 Wallet/Rank, 3..5 Sell Hand, 6..8 Safe Mailbox)
-		gui.setWideButton(0, 0, 0, 2, UiTheme.wideHitbox("내 지갑 · 명예의 전당", 0xFACC15, List.of(
-			UiTheme.kvLine("보유 금액", EconomyService.formatMoney(balance), 0x4ADE80),
-			UiTheme.kvLine("소속 길드", guild.map(g -> "[" + g.tag() + "] " + g.name()).orElse("없음"), 0xFDE68A),
-			UiTheme.kvLine("소속 팀", team.map(t -> t.size() + " / " + TeamService.MAX_MEMBERS + "명").orElse("없음"), 0x5EEAD4),
-			UiTheme.line("▸ 클릭하여 명예의 전당 (5개 랭킹) 보기", 0xFACC15)
-		), rp, Items.GOLD_INGOT), (p, b, i) -> openHallOfFame(p, RankTab.WEALTH));
-
-		gui.setWideButton(0, 3, 0, 5, UiTheme.wideHitbox("손에 든 아이템 즉시 판매", 0x4ADE80, List.of(
-			UiTheme.line("현재 손에 들고 있는 아이템을 시세에 맞춰 즉시 판매합니다.", 0xCBD5E1),
-			UiTheme.line("▸ 클릭하여 즉시 판매", 0x4ADE80)
-		), rp, Items.GOLD_NUGGET), (p, b, i) -> {
-			sellHandItem(p);
-			openHub(p);
-		});
-
-		gui.setWideButton(0, 6, 0, 8, UiTheme.wideHitbox("안전 우편함 (" + mailCount + ")", mailCount > 0 ? 0x4ADE80 : 0xCBD5E1, List.of(
-			UiTheme.line("거래소 구매/낙찰/취소 아이템이 안전하게 보관됩니다.", 0xCBD5E1),
-			UiTheme.kvLine("미수령 아이템", mailCount + "건", mailCount > 0 ? 0x4ADE80 : 0x94A3B8),
-			UiTheme.line("▸ 클릭하여 수령", 0xFACC15)
-		), rp, Items.CHEST_MINECART), (p, b, i) -> openMarket(p, MarketTab.MAIL, 0));
-
-		// Rows 1-2: 3 Massive 3x2 Hero Cards (Shop, Market, Guild)
-		gui.setWideButton(1, 0, 2, 2, UiTheme.wideHitbox("변동시세 서버 상점", 0xFACC15, List.of(
-			UiTheme.line("수요와 공급에 따라 실시간 시세가 변동합니다.", 0xCBD5E1),
-			UiTheme.line("광물 · 농산물 · 건축 · 몬스터 · 특수", 0x94A3B8),
-			UiTheme.line("▸ 클릭하여 입장", 0x4ADE80)
-		), rp, Items.EMERALD), (p, b, i) -> openShop(p, MarketItem.Category.MINERAL, 0));
-
-		gui.setWideButton(1, 3, 2, 5, UiTheme.wideHitbox("경매장 · 유저 상점", 0xC084FC, List.of(
-			UiTheme.line("유저 간 자유 거래소 & 고정가 유저 상점", 0xCBD5E1),
-			UiTheme.line("등록: /경매 등록 <가격> · /유저상점 등록 <가격>", 0x94A3B8),
-			UiTheme.line("▸ 좌클릭: 경매장 | 우클릭: 유저 상점", 0xC084FC)
-		), rp, Items.GOLD_BLOCK), (p, b, i) -> openMarket(p, b == 1 ? MarketTab.USER_SHOP : MarketTab.AUCTION, 0));
-
-		gui.setWideButton(1, 6, 2, 8, UiTheme.wideHitbox("길드 관리", 0x60A5FA, List.of(
-			UiTheme.line("최대 21명 · 공동 금고 · 길드기사 소환", 0xCBD5E1),
-			UiTheme.kvLine("현재 길드", guild.map(g -> g.name() + " (Lv." + g.level() + ")").orElse("미가입"), 0xFDE68A),
-			UiTheme.line("▸ 클릭하여 열기", 0xFACC15)
-		), rp, Items.SHIELD), (p, b, i) -> openGuild(p));
-
-		// Row 3: Team, Friends, Home & TPA
-		gui.setWideButton(3, 0, 3, 2, UiTheme.wideHitbox("팀 (파티) 관리", 0x5EEAD4, List.of(
-			UiTheme.line("최대 8명 · 실시간 좌표 공유 · 자동 위임", 0xCBD5E1),
-			UiTheme.kvLine("현재 인원", team.map(t -> t.size() + "명").orElse("미가입"), 0x5EEAD4)
-		), rp, Items.COMPASS), (p, b, i) -> openTeam(p));
-
-		int friendCount = friends.getFriends(player.getUUID()).size();
-		int reqCount = friends.getIncomingRequests(player.getUUID()).size();
-		gui.setWideButton(3, 3, 3, 5, UiTheme.wideHitbox(
-			reqCount > 0 ? "친구 관리 (" + friendCount + ") · 요청 " + reqCount : "친구 관리 (" + friendCount + ")",
-			0xFCA5A5, List.of(
-				UiTheme.kvLine("등록된 친구", friendCount + " / " + FriendService.MAX_FRIENDS + "명", 0x5EEAD4),
-				UiTheme.kvLine("받은 요청", reqCount + "건", reqCount > 0 ? 0x4ADE80 : 0x94A3B8),
-				UiTheme.line("▸ 클릭하여 친구창 열기", 0xFACC15)
-			), rp, Items.POPPY), (p, b, i) -> openFriends(p, reqCount > 0 ? FriendsTab.REQUESTS : FriendsTab.MY_FRIENDS, 0));
-
-		gui.setWideButton(3, 6, 3, 8, UiTheme.wideHitbox("홈 & TPA 이동", 0xC084FC, List.of(
-			UiTheme.line(yatpaLoaded ? "YATPA 연동 + 달빛상회 빠른 이동" : "홈 저장 · TPA 찾아가기/불러오기", 0xCBD5E1),
-			UiTheme.line("▸ 클릭하여 이동 메뉴 열기", 0xC084FC)
-		), rp, Items.ENDER_PEARL), (p, b, i) -> openTeleport(p));
-
-		// Row 4: Death Back, Chat Channel, Settings
-		gui.setWideButton(4, 0, 4, 2, UiTheme.wideHitbox("사망지 복귀 (/back)", 0xC084FC, List.of(
-			UiTheme.line("마지막으로 사망한 위치로 즉시 이동합니다.", 0xCBD5E1)
-		), rp, Items.RECOVERY_COMPASS), (p, b, i) -> {
-			p.closeContainer();
-			teleportBack(p);
-		});
-
-		gui.setWideButton(4, 3, 4, 5, UiTheme.wideHitbox("채팅 채널: " + st.chatChannel().label, 0x5EEAD4, List.of(
-			UiTheme.line("전체 · 길드 · 팀 채팅을 클릭으로 전환합니다.", 0xCBD5E1),
-			UiTheme.line("▸ 좌클릭: 채널 순환 / 우클릭: 설정 화면", 0x4ADE80)
-		), rp, Items.WRITABLE_BOOK), (p, b, i) -> {
-			if (b == 1) {
-				openSettings(p);
-			} else {
-				PlayerSettingsService.ChatChannel next = switch (settings.get(p.getUUID()).chatChannel()) {
-					case ALL -> PlayerSettingsService.ChatChannel.GUILD;
-					case GUILD -> PlayerSettingsService.ChatChannel.TEAM;
-					case TEAM -> PlayerSettingsService.ChatChannel.ALL;
-				};
-				settings.setChatChannel(p.getUUID(), next);
-				p.sendSystemMessage(Component.literal("✦ 채팅 채널이 [" + next.label + "](으)로 전환되었습니다.").withStyle(ChatFormatting.AQUA));
-				openHub(p);
-			}
-		});
-
-		gui.setWideButton(4, 6, 4, 8, UiTheme.wideHitbox("개인 UI & HUD 설정", 0xCBD5E1, List.of(
-			UiTheme.kvLine("공격 대상 HP바", st.hpBarEnabled() ? "ON" : "OFF", st.hpBarEnabled() ? 0x4ADE80 : 0xF87171),
-			UiTheme.kvLine("HD 리소스팩 UI", st.resourcePackUi() ? "ON" : "OFF", st.resourcePackUi() ? 0x4ADE80 : 0xF87171),
-			UiTheme.line("▸ 클릭하여 설정 열기", 0xFACC15)
-		), rp, Items.COMPARATOR), (p, b, i) -> openSettings(p));
-
-		// Row 5 Footer: Chat Quick Bar (0..5) + Close (7..8)
-		gui.setWideButton(5, 0, 5, 5, UiTheme.wideHitbox("채팅창 원클릭 채널 바 출력", 0x5EEAD4, List.of(
-			UiTheme.line("채팅창에 클릭 가능한 [전체][길드][팀] 전환 버튼을 띄웁니다.", 0xCBD5E1)
-		), rp, Items.PAPER), (p, b, i) -> {
-			p.closeContainer();
-			chat.sendClickableChannelBar(p);
-		});
-
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("메뉴 닫기", 0xF87171, List.of(), rp, Items.BARRIER),
-			(p, b, i) -> p.closeContainer());
-
+		boolean rp=rp(player);
+		InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_HUB,"루나 야생",rp)).withKey("luna_main");
+		mainCard(gui,0,0,1,4,Items.GOLDEN_HELMET,"랭킹",rp,this::openRankMenu);
+		mainCard(gui,2,0,3,4,Items.EMERALD,"상점",rp,this::openShopMenu);
+		mainCard(gui,0,5,2,8,Items.SHIELD,"길드",rp,this::openGuildMenu);
+		mainCard(gui,3,5,4,8,Items.COMPASS,"마이홈",rp,this::openMyHome);
+		PlayerSettingsService.ChatChannel[] channels={PlayerSettingsService.ChatChannel.GUILD,PlayerSettingsService.ChatChannel.ALL,PlayerSettingsService.ChatChannel.TEAM};
+		int[] start={0,2,3},end={1,2,4};
+		for(int j=0;j<3;j++){
+			var ch=channels[j]; boolean active=settings.get(player.getUUID()).chatChannel()==ch;
+			final String label=ch.label+(active?" ✓":"");
+			mainCard(gui,4,start[j],4,end[j],Items.PAPER,label,rp,p->{settings.setChatChannel(p.getUUID(),ch);msg(p,"채팅: "+ch.label,true);openHub(p);});
+		}
+		mainCard(gui,5,0,5,2,Items.CHEST_MINECART,"우편",rp,this::openMailMenu);
+		mainCard(gui,5,3,5,5,Items.CLOCK,"출석",rp,this::openCheckIn);
+		mainCard(gui,5,6,5,8,Items.COMPARATOR,"설정",rp,this::openSettings);
 		gui.openOrRefresh(player);
+	}
+ 
+	private void mainCard(InteractiveGui gui,int r0,int c0,int r1,int c1,Item item,String title,boolean rp,Consumer<ServerPlayer> action){
+		if(rp)gui.setWideButton(r0,c0,r1,c1,UiTheme.wideHitbox(title,0xA9C9FF,List.of(),rp,item),(p,b,i)->action.accept(p));
+		else {
+			gui.setWideButton(r0,c0,r1,c1,ItemStack.EMPTY,(p,b,i)->action.accept(p));
+			gui.setDisplay(((r0+r1)/2)*9+(c0+c1)/2,named(item,title,0xA9C9FF,List.of()));
+		}
+	}
+	public void openShopMenu(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_LUNA_SHOP,"달빛상회",rp));
+		mainCard(gui,1,0,3,2,Items.EMERALD,"일반",rp,q->openShop(q,MarketItem.Category.MINERAL,0));
+		mainCard(gui,1,3,3,5,Items.CHEST,"유저",rp,q->openMarket(q,MarketTab.USER_SHOP,0));
+		mainCard(gui,1,6,3,8,Items.GOLD_BLOCK,"경매",rp,q->openMarket(q,MarketTab.AUCTION,0));
+		mainCard(gui,4,0,4,8,Items.IRON_INGOT,"거래",rp,q->choosePlayer(q,"교환할 플레이어",(a,b)->{a.closeContainer();trades.requestTrade(a,b);},this::openShopMenu));
+		mainCard(gui,5,3,5,5,Items.NETHER_STAR,"루나 뽑기",rp,this::openGacha);
+		back(gui,this::openHub);gui.open(p);
+	}
+	public void openRankMenu(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_LUNA_RANK,"명예의 전당",rp));
+		mainCard(gui,0,0,1,4,Items.SHIELD,"길드",rp,q->openHallOfFame(q,RankTab.GUILD));
+		mainCard(gui,0,5,1,8,Items.DIAMOND_SWORD,"명성",rp,q->openHallOfFame(q,RankTab.FAME));
+		mainCard(gui,2,0,3,4,Items.EXPERIENCE_BOTTLE,"레벨",rp,q->openHallOfFame(q,RankTab.LEVEL));
+		mainCard(gui,2,5,3,8,Items.CLOCK,"출석",rp,q->openHallOfFame(q,RankTab.CHECKIN));
+		back(gui,this::openHub);gui.open(p);
+	}
+	public void openMyHome(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_LUNA_HOME,"마이홈",rp));
+		var lvl=permLevels.get(p.getUUID());
+		gui.setDisplay(4,head(p.getUUID(),p.getName().getString(),0xF6D986,List.of(
+			UiTheme.line("Lv."+lvl.level(),0xF6D986),UiTheme.kvLine("명성",String.format("%,d",bounties.getFame(p.getUUID())),0xFCA5A5),
+			UiTheme.kvLine("나의 잔액",EconomyService.formatMoney(economy.getBalance(p.getUUID())),0xF6D986))));
+		mainCard(gui,1,0,1,2,Items.EXPERIENCE_BOTTLE,"레벨·스킬",rp,this::openMySkills);
+		mainCard(gui,1,3,1,5,Items.NETHER_STAR,"업적",rp,q->openAchievements(q,0));
+		mainCard(gui,1,6,1,8,Items.NAME_TAG,"칭호",rp,this::openMyTitles);
+		mainCard(gui,2,0,2,2,Items.ENDER_CHEST,"개인 창고",rp,q->vaults.openVault(q,1));
+		mainCard(gui,2,3,2,5,Items.ENDER_PEARL,"홈·이동",rp,this::openTeleport);
+		mainCard(gui,2,6,2,8,Items.PLAYER_HEAD,"친구·팀",rp,this::openSocialMenu);
+		mainCard(gui,3,0,3,2,Items.BOOK,"퀘스트",rp,this::openDailyHub);
+		mainCard(gui,3,3,3,5,Items.DIAMOND_SWORD,"전투 기록",rp,this::openCombatHistory);
+		mainCard(gui,3,6,3,8,Items.GOLD_INGOT,"송금",rp,this::openTransfer);
+		back(gui,this::openHub);gui.open(p);
+	}
+	private void openSocialMenu(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_SOCIAL_HUB,"친구·팀",rp));
+		mainCard(gui,1,0,3,4,Items.PLAYER_HEAD,"친구",rp,q->openFriends(q,FriendsTab.MY_FRIENDS,0));
+		mainCard(gui,1,5,3,8,Items.COMPASS,"팀",rp,this::openTeam);
+		back(gui,this::openMyHome);gui.open(p);
+	}
+	public void openCheckIn(ServerPlayer p){
+		var ci=quests.getCheckInStatus(p.getUUID());InteractiveGui gui=panel(p,ci.checkedInToday()?UiTheme.PANEL_CHECKED:UiTheme.PANEL_CHECKIN,"출석 · 연속 "+ci.streak()+"일 / 누적 "+ci.totalDays()+"일");
+		int today=ci.nextDayIndex();
+		for(int i=0;i<7;i++){
+			boolean done=(i+1<today)||(ci.checkedInToday()&&i+1==today);
+			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,i==6?List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1),UiTheme.line("무료 뽑기 티켓 1장 + 루나의 단골 칭호 · 천사의 심장 1%",0xF6D986)):List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
+		}
+		card(gui,3,2,4,6,ci.checkedInToday()?Items.EMERALD:Items.CLOCK,ci.checkedInToday()?"오늘 출석 완료":"오늘 출석하기",q->{var r=quests.checkIn(q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());if(r.success()&&r.newStreak()==7){AngelHeartService.tryDropToMail(q,auction,AngelHeartService.CHECKIN_7DAY_DROP_CHANCE,"7일 연속 출석");}sidebar.refreshNow(q);openCheckIn(q);});
+		back(gui,this::openHub);gui.open(p);
+	}
+	private void openTransfer(ServerPlayer p){
+		choosePlayer(p,"송금할 유저",(a,b)->inputNumber(a,"송금 금액",1,Long.MAX_VALUE,(sp,n)->{
+			InteractiveGui gui=panel(sp,UiTheme.PANEL_TRANSFER,"송금 확인");gui.setDisplay(13,head(b.getUUID(),b.getName().getString(),0xF6D986,List.of(UiTheme.kvLine("송금액",EconomyService.formatMoney(n),0xF6D986))));
+			card(gui,3,2,4,6,Items.EMERALD,"송금 확정",q->{var r=economy.transfer(q.getUUID(),q.getName().getString(),b.getUUID(),b.getName().getString(),n);msg(q,r.message(),r.success());if(r.success()){msg(b,q.getName().getString()+"님이 "+EconomyService.formatMoney(n)+"을 송금했습니다.",true);sidebar.refreshNow(q);sidebar.refreshNow(b);achievements.checkWealth10M(b);}openMyHome(q);});
+			back(gui,this::openTransfer);gui.open(sp);
+		},this::openTransfer),this::openMyHome);
+	}
+	private void openCombatHistory(ServerPlayer p){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_COMBAT,"전투 기록");var list=extras.combatHistory(p.getUUID(),28);
+		var stat=extras.combatStats(p.getUUID());
+		gui.setDisplay(4,named(Items.DIAMOND_SWORD,"PvP 명성 "+bounties.getFame(p.getUUID()),0xFCA5A5,List.of(UiTheme.kvLine("승리",String.valueOf(stat.wins()),0x86EFAC),UiTheme.kvLine("패배",String.valueOf(stat.losses()),0xFCA5A5),UiTheme.kvLine("K/D",String.format("%.2f",stat.wins()/(double)Math.max(1,stat.losses())),0xF6D986),UiTheme.kvLine("최고 연속 처치",String.valueOf(stat.bestStreak()),0xF6D986))));
+		for(int i=0;i<list.size();i++){var e=list.get(i);gui.setDisplay((1+i/7)*9+1+i%7,named(e.won()?Items.EMERALD:Items.REDSTONE,e.opponent()+(e.won()?" · 승리":" · 패배"),e.won()?0x86EFAC:0xFCA5A5,List.of(UiTheme.kvLine("명성 변동",String.format("%+,d",e.fameDelta()),0xF6D986))));}
+		if(list.isEmpty())gui.setDisplay(22,named(Items.PAPER,"전투 기록이 없습니다",0xCBD5E1,List.of()));
+		back(gui,this::openMyHome);gui.open(p);
+	}
+	public void openMailMenu(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_MAIL_HUB,"우편함",rp));mainCard(gui,1,0,4,4,Items.CHEST_MINECART,"서버 우편",rp,q->openMarket(q,MarketTab.MAIL,0));
+		mainCard(gui,1,5,4,8,Items.BOOK,"개인 우편",rp,q->openPersonalMail(q,0));
+		back(gui,this::openHub);gui.open(p);
+	}
+	public void openGuildMenu(ServerPlayer p){
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(guilds.getGuildByPlayer(p.getUUID()).isPresent()?UiTheme.GUI_GUILD_MEMBER:UiTheme.GUI_GUILD_GUEST,"길드",rp));
+		if(guilds.getGuildByPlayer(p.getUUID()).isPresent()){
+			mainCard(gui,1,0,3,4,Items.SHIELD,"길드",rp,this::openGuild);
+			mainCard(gui,1,5,3,8,Items.ENDER_CHEST,"금고",rp,this::openGuildVaultMenu);
+		}else mainCard(gui,1,0,3,8,Items.SHIELD,"길드 가입",rp,q->openGuildList(q,0));
+		mainCard(gui,4,0,4,8,Items.DIAMOND_SWORD,"현상수배",rp,this::openBountyBoard);back(gui,this::openHub);gui.open(p);
 	}
 
 	// =========================================================================
 	// 2. 변동시세 서버 상점 (Shop) + 대량 수량 선택기 (Bulk Picker)
 	// =========================================================================
 	public void openShop(ServerPlayer player, MarketItem.Category category, int page) {
-		boolean rp = rp(player);
-		long balance = economy.getBalance(player.getUUID());
-		boolean bulkMode = bulkModePlayers.contains(player.getUUID());
-		List<MarketItem.Quote> quotes = market.getCategoryQuotes(category, player.getUUID());
-		int perPage = 28;
-		int maxPage = Math.max(0, (quotes.size() - 1) / perPage);
-		int safePage = Math.max(0, Math.min(page, maxPage));
-		int start = safePage * perPage;
-
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "변동시세 상점 · " + category.label, rp))
-			.withKey("shop_" + category.name() + "_" + safePage);
-
-		// Row 0: Wallet + 5 Category Tabs + Info
-		gui.setDisplay(0, UiTheme.iconButton("icon_wallet", EconomyService.formatMoney(balance), 0xFACC15, List.of(
-			UiTheme.line("좌클릭: 1개 구매 | Shift+좌클릭: 16개 구매", 0x4ADE80),
-			UiTheme.line("우클릭: 1개 판매 | Shift+우클릭: 보유분 전부 판매", 0xF87171),
-			UiTheme.line("Q키 / 휠클릭 / 대량모드: 대량 수량 선택기 열기", 0x67E8F9)
-		), rp, Items.GOLD_INGOT));
-
-		MarketItem.Category[] cats = MarketItem.Category.values();
-		for (int idx = 0; idx < cats.length; idx++) {
-			MarketItem.Category cat = cats[idx];
-			boolean active = cat == category;
-			ItemStack tabIcon = UiTheme.itemCard(
-				new ItemStack(ItemCodecHelper.resolveItem(cat.iconItemId)),
-				(active ? "✦ " : "") + cat.label,
-				active ? 0xFACC15 : 0xCBD5E1,
-				List.of(UiTheme.line(active ? "현재 선택된 카테고리" : "▸ 클릭하여 보기", active ? 0x4ADE80 : 0x94A3B8))
-			);
-			gui.setButton(2 + idx, tabIcon, (p, b, i) -> openShop(p, cat, 0));
+		boolean rp=rp(player);String query=shopSearch.getOrDefault(player.getUUID(),"");
+		List<MarketItem.Quote> list=new ArrayList<>();
+		for(var cat:MarketItem.Category.values()) if(query.isBlank()?cat==category:true)
+			for(var q:market.getCategoryQuotes(cat,player.getUUID()))if(query.isBlank()||q.item().displayName().contains(query)||q.item().key().toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT)))list.add(q);
+		int pg=Math.max(0,Math.min(page,Math.max(0,(list.size()-1)/28)));
+		InteractiveGui gui=panel(player,UiTheme.PANEL_GOODS,"일반 상점 · "+(query.isBlank()?category.label:query));
+		btn(gui,0,Items.ARROW,"상점 메뉴",this::openShopMenu);
+		var cats=MarketItem.Category.values();for(int i=0;i<cats.length;i++){var c=cats[i];btn(gui,i+1,ItemCodecHelper.resolveItem(c.iconItemId),c.label,q->{shopSearch.remove(q.getUUID());openShop(q,c,0);});}
+		card(gui,0,6,0,7,Items.COMPASS,"검색",q->TextPrompt.open(q,"상품 검색",query,(sp,text)->{shopSearch.put(sp.getUUID(),text);openShop(sp,category,0);}));
+		gui.setDisplay(8,named(Items.GOLD_INGOT,EconomyService.formatMoney(economy.getBalance(player.getUUID())),0xF6D986,List.of()));
+		for(int i=0;i<28 && pg*28+i<list.size();i++){var q=list.get(pg*28+i);int slot=(1+i/7)*9+1+i%7;
+			gui.setButton(slot,named(ItemCodecHelper.resolveItem(q.item().itemId()),q.item().displayName(),0xF8FAFC,List.of(UiTheme.kvLine("구매가",EconomyService.formatMoney(q.buyPrice()),0x86EFAC),UiTheme.kvLine("판매가",EconomyService.formatMoney(q.sellPrice()),0xFCA5A5),UiTheme.kvLine("시세 변화",String.format("%+.1f%%",q.changePercent()),0xF6D986))),(sp,b,in)->openShopBulkPicker(sp,q.item(),category,pg));
 		}
-
-		gui.setDisplay(8, UiTheme.iconButton("icon_trend_up", "현실 수급 변동 시세", 0x5EEAD4, List.of(
-			UiTheme.line("• 구매량 증가 → 시세 영구 상승", 0x4ADE80),
-			UiTheme.line("• 판매량 증가 → 시세 영구 하락", 0xF87171),
-			UiTheme.line("• 대량 거래: 64개 단위 단계 슬리피지 적용", 0xFACC15)
-		), rp, Items.CLOCK));
-
-		for (int i = 0; i < perPage && start + i < quotes.size(); i++) {
-			MarketItem.Quote q = quotes.get(start + i);
-			int row = 1 + (i / 7);
-			int col = 1 + (i % 7);
-			int slot = row * 9 + col;
-
-			String trendStr = switch (q.trend()) {
-				case UP -> String.format("▲ +%.1f%%", q.changePercent());
-				case DOWN -> String.format("▼ %.1f%%", q.changePercent());
-				case FLAT -> String.format("■ %.1f%%", q.changePercent());
-			};
-			int trendColor = switch (q.trend()) {
-				case UP -> 0x4ADE80;
-				case DOWN -> 0xF87171;
-				case FLAT -> 0x94A3B8;
-			};
-
-			ItemStack card = UiTheme.itemCard(
-				new ItemStack(ItemCodecHelper.resolveItem(q.item().itemId())),
-				q.item().displayName(),
-				0xF8FAFC,
-				List.of(
-					UiTheme.kvLine("구매가", EconomyService.formatMoney(q.buyPrice()), 0xFACC15),
-					UiTheme.kvLine("판매가", EconomyService.formatMoney(q.sellPrice()), 0x4ADE80),
-					UiTheme.kvLine("시세 변동", trendStr, trendColor),
-					UiTheme.kvLine("일일 판매 잔여", q.remainingDailyLimit() + " / " + q.item().dailySellLimit() + "개", 0x5EEAD4),
-					UiTheme.line(" ", 0x000000),
-					UiTheme.line(bulkMode ? "★ [대량모드 ON] 클릭 시 수량 선택기 열림!" : "좌클릭 1개 구매 · Shift+좌클릭 16개 구매", bulkMode ? 0x67E8F9 : 0x94A3B8),
-					UiTheme.line("우클릭 1개 판매 · Shift+우클릭 보유분 판매 · Q/휠: 대량", 0x94A3B8)
-				)
-			);
-
-			gui.setButton(slot, card, (p, btn, input) -> {
-				if (input == ContainerInput.CLONE || input == ContainerInput.THROW || bulkModePlayers.contains(p.getUUID())) {
-					openShopBulkPicker(p, q.item(), category, safePage);
-					return;
-				}
-				boolean shift = input == ContainerInput.QUICK_MOVE;
-				if (btn == 0) {
-					int amt = shift ? 16 : 1;
-					handleMarketBuy(p, q.item(), amt);
-				} else if (btn == 1) {
-					int amt = shift ? countPlayerItem(p, q.item().itemId()) : 1;
-					handleMarketSell(p, q.item(), amt);
-				}
-				openShop(p, category, safePage);
-			});
-		}
-
-		// Row 5 Footer (Wide Back 0..1, Slot 47 Bulk Toggle, Prev/Sell/Next, Wide Close 7..8)
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW),
-			(p, b, i) -> openHub(p));
-		gui.setButton(47, UiTheme.iconButton(bulkMode ? "icon_toggle_on" : "icon_toggle_off",
-			"대량 구매/판매 모드: " + (bulkMode ? "ON" : "OFF"),
-			bulkMode ? 0x4ADE80 : 0xCBD5E1, List.of(
-				UiTheme.line("ON 시 상품 클릭만으로 대량 수량 선택기가 열립니다!", 0xCBD5E1),
-				UiTheme.line("직접 입력: /구매 <키> <수량> · /판매 <키> <수량>", 0x67E8F9)
-			), rp, bulkMode ? Items.EMERALD : Items.HOPPER), (p, b, i) -> {
-			if (!bulkModePlayers.remove(p.getUUID())) {
-				bulkModePlayers.add(p.getUUID());
-			}
-			openShop(p, category, safePage);
-		});
-		if (safePage > 0) {
-			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
-				(p, b, i) -> openShop(p, category, safePage - 1));
-		}
-		gui.setButton(49, UiTheme.iconButton("icon_wallet", "손에 든 아이템 판매", 0x4ADE80, List.of(), rp, Items.GOLD_NUGGET),
-			(p, b, i) -> {
-				sellHandItem(p);
-				openShop(p, category, safePage);
-			});
-		if (safePage < maxPage) {
-			gui.setButton(50, UiTheme.iconButton("icon_next", "다음 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
-				(p, b, i) -> openShop(p, category, safePage + 1));
-		}
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER),
-			(p, b, i) -> p.closeContainer());
-
-		gui.openOrRefresh(player);
+		if(list.isEmpty())gui.setDisplay(22,named(Items.PAPER,"상품이 없습니다",0xCBD5E1,List.of()));
+		if(pg>0)btn(gui,45,Items.ARROW,"이전",q->openShop(q,category,pg-1));
+		gui.setDisplay(49,named(Items.PAPER,(pg+1)+" / "+Math.max(1,(list.size()+27)/28)+" 페이지",0xCBD5E1,List.of()));
+		if((pg+1)*28<list.size())btn(gui,53,Items.ARROW,"다음",q->openShop(q,category,pg+1));gui.open(player);
 	}
 
 	public void openShopBulkPicker(ServerPlayer player, MarketItem item, MarketItem.Category category, int page) {
-		boolean rp = rp(player);
-		MarketItem.Quote q = market.getQuote(item, player.getUUID());
-		long balance = economy.getBalance(player.getUUID());
-		int owned = countPlayerItem(player, item.itemId());
-
-		InteractiveGui gui = new InteractiveGui(3, UiTheme.containerTitle(UiTheme.GUI_CONFIRM, "대량 거래 · " + item.displayName(), rp))
-			.withKey("shop_bulk_" + item.key());
-
-		gui.setDisplay(4, UiTheme.itemCard(
-			new ItemStack(ItemCodecHelper.resolveItem(item.itemId())),
-			item.displayName() + " (" + item.key() + ")",
-			0xFACC15,
-			List.of(
-				UiTheme.kvLine("현재 구매가", EconomyService.formatMoney(q.buyPrice()), 0xFACC15),
-				UiTheme.kvLine("현재 판매가", EconomyService.formatMoney(q.sellPrice()), 0x4ADE80),
-				UiTheme.kvLine("내 보유 잔액", EconomyService.formatMoney(balance), 0x67E8F9),
-				UiTheme.kvLine("인벤 보유 수량", owned + "개", 0xCBD5E1),
-				UiTheme.kvLine("일일 판매 잔여", q.remainingDailyLimit() + " / " + item.dailySellLimit() + "개", 0x5EEAD4)
-			)
-		));
-
-		int[] presets = {1, 16, 64, 128, 256, 512};
-		int[] slots = {10, 11, 12, 13, 14, 15};
-		for (int idx = 0; idx < presets.length; idx++) {
-			int amt = presets[idx];
-			ItemStack btnStack = new ItemStack(ItemCodecHelper.resolveItem(item.itemId()), Math.min(64, amt));
-			gui.setButton(slots[idx], UiTheme.itemCard(btnStack, amt + "개 거래", 0x4ADE80, List.of(
-				UiTheme.line("▸ 좌클릭: " + amt + "개 즉시 구매 (64개 단위 슬리피지)", 0x4ADE80),
-				UiTheme.line("▸ 우클릭: " + amt + "개 즉시 판매 (일일 한도 내)", 0xF87171)
-			)), (p, btn, in) -> {
-				if (btn == 1) {
-					handleMarketSell(p, item, amt);
-				} else {
-					handleMarketBuy(p, item, amt);
-				}
-				openShopBulkPicker(p, item, category, page);
-			});
-		}
-
-		gui.setButton(16, UiTheme.iconButton("icon_settings", "직접 수량 입력 (채팅)", 0xC084FC, List.of(
-			UiTheme.line("클릭하면 채팅창에 /구매 명령어를 안내합니다.", 0xCBD5E1),
-			UiTheme.line("예: /구매 " + item.key() + " 1000 (최대 10,000개)", 0xFACC15)
-		), rp, Items.WRITABLE_BOOK), (p, btn, in) -> {
-			p.closeContainer();
-			p.sendSystemMessage(Component.empty()
-				.append(Component.literal("✦ [대량 거래] ").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
-				.append(Component.literal("[/구매 " + item.key() + " <수량> 입력하기]")
-					.withStyle(Style.EMPTY.withColor(0x4ADE80).withBold(true)
-						.withClickEvent(new ClickEvent.SuggestCommand("/구매 " + item.key() + " "))
-						.withHoverEvent(new HoverEvent.ShowText(Component.literal("클릭하여 채팅 입력창에 /구매 " + item.key() + " 채우기")))))
-				.append(Component.literal(" "))
-				.append(Component.literal("[/판매 " + item.key() + " <수량> 입력하기]")
-					.withStyle(Style.EMPTY.withColor(0xF87171).withBold(true)
-						.withClickEvent(new ClickEvent.SuggestCommand("/판매 " + item.key() + " "))
-						.withHoverEvent(new HoverEvent.ShowText(Component.literal("클릭하여 채팅 입력창에 /판매 " + item.key() + " 채우기"))))));
-		});
-
-		gui.setButton(18, UiTheme.iconButton("icon_prev", "상점으로 돌아가기", 0x5EEAD4, List.of(), rp, Items.ARROW),
-			(p, b, i) -> openShop(p, category, page));
-		gui.setButton(26, UiTheme.iconButton("icon_close", "닫기", 0xF87171, List.of(), rp, Items.BARRIER),
-			(p, b, i) -> p.closeContainer());
-
-		gui.openOrRefresh(player);
+		openShopAmount(player,item,category,page,true,1);
+	}
+ 
+	private void openShopAmount(ServerPlayer p,MarketItem item,MarketItem.Category category,int page,boolean buy,int count){
+		InteractiveGui gui=panel(p,buy?UiTheme.PANEL_BUY:UiTheme.PANEL_SELL,item.displayName()+" · "+(buy?"구매":"판매"));var q=market.getQuote(item,p.getUUID());
+		gui.setDisplay(4,named(ItemCodecHelper.resolveItem(item.itemId()),item.displayName(),0xF6D986,List.of(UiTheme.kvLine("현재 구매가",EconomyService.formatMoney(q.buyPrice()),0x86EFAC),UiTheme.kvLine("현재 판매가",EconomyService.formatMoney(q.sellPrice()),0xFCA5A5))));
+		card(gui,1,1,1,3,Items.EMERALD,"구매",sp->openShopAmount(sp,item,category,page,true,count));
+		card(gui,1,5,1,7,Items.REDSTONE,"판매",sp->openShopAmount(sp,item,category,page,false,count));
+		int[] changes={-64,-1,1,64};int[] positions={19,21,23,25};
+		for(int i=0;i<changes.length;i++){int d=changes[i];btn(gui,positions[i],d<0?Items.REDSTONE:Items.EMERALD,(d>0?"+":"")+d,sp->openShopAmount(sp,item,category,page,buy,Math.min(10000,Math.max(1,count+d))));}
+		btn(gui,22,Items.PAPER,"수량: "+count,sp->inputNumber(sp,"거래 수량",1,10000,(qq,n)->openShopAmount(qq,item,category,page,buy,n.intValue()),qq->openShopAmount(qq,item,category,page,buy,count)));
+		int actual=buy?count:Math.min(count,countPlayerItem(p,item.itemId()));
+		long estimated=market.estimateTrade(p.getUUID(),item,actual,buy);
+		gui.setDisplay(31,named(Items.GOLD_INGOT,"예상 금액: "+EconomyService.formatMoney(estimated),0xF6D986,List.of(UiTheme.line("실제 거래 직전 시세로 정산됩니다.",0xCBD5E1))));
+		card(gui,4,2,4,6,buy?Items.EMERALD:Items.REDSTONE,(buy?"구매":"판매")+" 확정",sp->{if(buy)handleMarketBuy(sp,item,count);else handleMarketSell(sp,item,count);openShopAmount(sp,item,category,page,buy,count);});
+		back(gui,sp->openShop(sp,category,page));gui.open(p);
 	}
 
 	public void handleMarketBuy(ServerPlayer player, MarketItem item, int count) {
@@ -556,114 +443,202 @@ public final class DalMarketScreens {
 	// 3. 경매장 · 유저상점 · 내 매물 · 안전 우편함 (Market)
 	// =========================================================================
 	public void openMarket(ServerPlayer player, MarketTab tab, int page) {
-		boolean rp = rp(player);
-		long balance = economy.getBalance(player.getUUID());
-		int perPage = 28;
-		int safePage = Math.max(0, page);
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_MARKET, "거래소 · " + tab.label, rp))
-			.withKey("market_" + tab.name() + "_" + safePage);
-
-		gui.setDisplay(0, UiTheme.iconButton("icon_wallet", EconomyService.formatMoney(balance), 0xFACC15, List.of(), rp, Items.GOLD_INGOT));
-		gui.setButton(2, UiTheme.iconButton("icon_auction", "경매장", tab == MarketTab.AUCTION ? 0xFACC15 : 0xCBD5E1, List.of(), rp, Items.GOLD_BLOCK),
-			(p, b, i) -> openMarket(p, MarketTab.AUCTION, 0));
-		gui.setButton(3, UiTheme.iconButton("icon_usershop", "유저 상점", tab == MarketTab.USER_SHOP ? 0xFACC15 : 0xCBD5E1, List.of(), rp, Items.BARREL),
-			(p, b, i) -> openMarket(p, MarketTab.USER_SHOP, 0));
-		gui.setButton(5, UiTheme.iconButton("icon_shop", "내 매물 관리", tab == MarketTab.MY_LISTINGS ? 0xFACC15 : 0xCBD5E1, List.of(), rp, Items.CHEST),
-			(p, b, i) -> openMarket(p, MarketTab.MY_LISTINGS, 0));
-		gui.setButton(6, UiTheme.iconButton("icon_mail", "안전 우편함", tab == MarketTab.MAIL ? 0x4ADE80 : 0xCBD5E1, List.of(), rp, Items.CHEST_MINECART),
-			(p, b, i) -> openMarket(p, MarketTab.MAIL, 0));
-		gui.setDisplay(8, UiTheme.iconButton("icon_settings", "거래소 등록 방법", 0x5EEAD4, List.of(
-			UiTheme.line("아이템을 손에 들고 입력:", 0xCBD5E1),
-			UiTheme.line("/경매 등록 <가격>", 0xFACC15),
-			UiTheme.line("/유저상점 등록 <가격>", 0x5EEAD4)
-		), rp, Items.BOOK));
-
-		if (tab == MarketTab.MAIL) {
-			List<AuctionService.MailItem> mails = auction.getUnclaimedMail(player.getUUID());
-			int start = safePage * perPage;
-			for (int i = 0; i < perPage && start + i < mails.size(); i++) {
-				AuctionService.MailItem m = mails.get(start + i);
-				int slot = (1 + i / 7) * 9 + (1 + i % 7);
-				ItemStack decoded = ItemCodecHelper.decode(m.itemSnbt(), m.itemId(), m.itemCount(), player.level().registryAccess());
-				ItemStack card = UiTheme.itemCard(decoded, m.itemName() + " x" + m.itemCount(), 0x4ADE80, List.of(
-					UiTheme.kvLine("사유", m.reason(), 0xCBD5E1),
-					UiTheme.line("▸ 클릭하여 인벤토리로 수령", 0xFACC15)
-				));
-				gui.setButton(slot, card, (p, b, in) -> {
-					if (p.getInventory().getFreeSlot() == -1) {
-						p.sendSystemMessage(Component.literal("✖ 인벤토리에 빈 공간이 없어 수령할 수 없습니다. 공간을 비운 뒤 다시 클릭하세요.").withStyle(ChatFormatting.RED));
-						return;
-					}
-					AuctionService.MailItem claimed = auction.claimMail(m.id(), p.getUUID());
-					if (claimed != null) {
-						ItemStack stack = ItemCodecHelper.decode(claimed.itemSnbt(), claimed.itemId(), claimed.itemCount(), p.level().registryAccess());
-						if (!p.getInventory().add(stack) && !stack.isEmpty()) {
-							// Put remainder safely back into mailbox
-							String remSnbt = ItemCodecHelper.encode(stack, p.level().registryAccess());
-							auction.depositToMail(p.getUUID(), claimed.itemId(), claimed.itemName(), stack.getCount(), remSnbt, claimed.reason());
-						}
-						p.sendSystemMessage(Component.literal("✔ 우편함에서 " + claimed.itemName() + " x" + claimed.itemCount() + "을(를) 수령했습니다.").withStyle(ChatFormatting.GREEN));
-					}
-					openMarket(p, MarketTab.MAIL, safePage);
-				});
-			}
-		} else {
-			List<AuctionService.Listing> listings = switch (tab) {
-				case AUCTION -> auction.listActive(AuctionService.ListingType.AUCTION, safePage, perPage);
-				case USER_SHOP -> auction.listActive(AuctionService.ListingType.USER_SHOP, safePage, perPage);
-				case MY_LISTINGS -> auction.listBySeller(player.getUUID());
-				default -> List.of();
-			};
-			for (int i = 0; i < Math.min(perPage, listings.size()); i++) {
-				AuctionService.Listing l = listings.get(i);
-				int slot = (1 + i / 7) * 9 + (1 + i % 7);
-				ItemStack decoded = ItemCodecHelper.decode(l.itemSnbt(), l.itemId(), l.itemCount(), player.level().registryAccess());
-				boolean isMine = l.sellerUuid().equals(player.getUUID());
-				boolean isAdmin = ServerHudManager.isAdmin(player);
-				List<Component> cardLore = new ArrayList<>();
-				cardLore.add(UiTheme.kvLine("판매자", l.sellerName(), 0x5EEAD4));
-				cardLore.add(UiTheme.kvLine("가격", EconomyService.formatMoney(l.price()), 0xFACC15));
-				cardLore.add(UiTheme.line(isMine ? "▸ 우클릭하여 매물 취소" : "▸ 좌클릭하여 즉시 구매", isMine ? 0xF87171 : 0x4ADE80));
-				if (!isMine && isAdmin) {
-					cardLore.add(UiTheme.line("▸ [관리자] 우클릭: 강제 취소 (우편 반환)", 0xFB7185));
-				}
-				ItemStack card = UiTheme.itemCard(decoded, l.itemName() + " x" + l.itemCount(), 0xF8FAFC, cardLore);
-				gui.setButton(slot, card, (p, b, in) -> {
-					if ((isMine || ServerHudManager.isAdmin(p)) && b == 1) {
-						var res = auction.cancelListing(l.id(), p.getUUID(), ServerHudManager.isAdmin(p));
-						p.sendSystemMessage(Component.literal((res.success() ? "✔ " : "✖ ") + res.message())
-							.withStyle(res.success() ? ChatFormatting.YELLOW : ChatFormatting.RED));
-					} else if (!isMine && b == 0) {
-						var res = auction.buyout(l.id(), p.getUUID(), p.getName().getString());
-						p.sendSystemMessage(Component.literal((res.success() ? "✔ " : "✖ ") + res.message())
-							.withStyle(res.success() ? ChatFormatting.GREEN : ChatFormatting.RED));
-						if (res.success()) {
-							p.sendSystemMessage(Component.literal("✦ 구매한 아이템이 안전 우편함에 도착했습니다! 우편함 탭에서 수령하세요.").withStyle(ChatFormatting.AQUA));
-						}
-					}
-					openMarket(p, tab, safePage);
-				});
-			}
+		if(tab==MarketTab.MAIL){openServerMail(player,page);return;}
+		String filter=listingSearch.getOrDefault(player.getUUID(),"");var sort=listingSort.getOrDefault(player.getUUID(),AuctionService.Sort.NEWEST);
+		AuctionService.ListingType type=tab==MarketTab.AUCTION?AuctionService.ListingType.AUCTION:AuctionService.ListingType.USER_SHOP;
+		int pg=Math.max(0,page);InteractiveGui gui=panel(player,UiTheme.PANEL_LISTINGS,tab.label+" · "+switch(sort){case NEWEST->"최신순";case PRICE_ASC->"가격 낮은순";case PRICE_DESC->"가격 높은순";});
+		btn(gui,0,Items.ARROW,"상점 메뉴",this::openShopMenu);
+		card(gui,0,1,0,2,Items.COMPASS,"검색",q->TextPrompt.open(q,"매물 검색",filter,(a,b)->{listingSearch.put(a.getUUID(),b);openMarket(a,tab,0);}));
+		card(gui,0,3,0,4,Items.HOPPER,"정렬 · "+switch(sort){case NEWEST->"최신순";case PRICE_ASC->"낮은 개당 가격순";case PRICE_DESC->"높은 개당 가격순";},q->{listingSort.put(q.getUUID(),AuctionService.Sort.values()[(sort.ordinal()+1)%3]);openMarket(q,tab,0);});
+		card(gui,0,5,0,6,Items.CHEST,"내 매물",q->openMarket(q,MarketTab.MY_LISTINGS,0));
+		card(gui,0,7,0,8,Items.WRITABLE_BOOK,"판매 등록",q->openListingRegistration(q,type));
+		List<AuctionService.Listing> list=tab==MarketTab.MY_LISTINGS?auction.searchPage(type,filter,sort,pg,28,player.getUUID()):auction.searchPage(type,filter,sort,pg,28,null);
+		for(int i=0;i<Math.min(28,list.size());i++){
+			var l=list.get(i);int slot=(1+i/7)*9+1+i%7;boolean mine=l.sellerUuid().equals(player.getUUID());
+			long price=l.highestBid()>0?l.highestBid():l.price();
+			List<Component> lore=new ArrayList<>();
+			lore.add(UiTheme.kvLine("판매자",l.sellerName(),0xA9C9FF));lore.add(UiTheme.kvLine(l.type()==AuctionService.ListingType.AUCTION?"현재 입찰가":"판매가",EconomyService.formatMoney(price),0xF6D986));
+			if(l.type()==AuctionService.ListingType.AUCTION)lore.add(UiTheme.kvLine("남은 시간",timeLeft(l.expiresAt()),0xCBD5E1));
+			lore.add(UiTheme.line(mine?"내 매물 · 클릭하여 관리":"클릭하여 상세 보기",0x86EFAC));
+			ItemStack stack=ItemCodecHelper.decode(l.itemSnbt(),l.itemId(),l.itemCount(),player.level().registryAccess());
+			gui.setButton(slot,UiTheme.itemCard(stack,l.itemName()+" x"+l.itemCount(),0xF8FAFC,lore),(q,b,in)->openListingDetail(q,l,tab,pg));
 		}
-
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW),
-			(p, b, i) -> openHub(p));
-		if (safePage > 0) {
-			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
-				(p, b, i) -> openMarket(p, tab, safePage - 1));
+		if(list.isEmpty())gui.setDisplay(22,named(Items.PAPER,"매물이 없습니다",0xCBD5E1,List.of()));
+		if(pg>0)btn(gui,45,Items.ARROW,"이전",q->openMarket(q,tab,pg-1));
+		if(tab==MarketTab.AUCTION)btn(gui,46,Items.CLOCK,"내 최고 입찰",this::openMyBids);
+		gui.setDisplay(49,named(Items.PAPER,(pg+1)+" 페이지",0xCBD5E1,List.of()));
+		if(list.size()>28)btn(gui,53,Items.ARROW,"다음",q->openMarket(q,tab,pg+1));
+		gui.open(player);
+	}
+ 
+	private static String timeLeft(long expires){long n=Math.max(0,(expires-System.currentTimeMillis())/1000);return String.format("%02d:%02d:%02d",n/3600,n/60%60,n%60);}
+	private void selectInventory(ServerPlayer p,String title,BiConsumer<ServerPlayer,Integer> callback,Consumer<ServerPlayer> backTo){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_INVENTORY,title);
+		for(int i=0;i<36;i++){int slot=i;ItemStack stack=p.getInventory().getItem(slot);
+			if(!stack.isEmpty())gui.setButton(i,stack.copy(),(q,b,in)->callback.accept(q,slot));
 		}
-		gui.setButton(50, UiTheme.iconButton("icon_next", "다음 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
-			(p, b, i) -> openMarket(p, tab, safePage + 1));
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER),
-			(p, b, i) -> p.closeContainer());
-
-		gui.openOrRefresh(player);
+		back(gui,backTo);gui.open(p);
+	}
+	private boolean removeVerified(ServerPlayer p,int slot,ItemStack expected){
+		ItemStack cur=p.getInventory().getItem(slot);
+		if(cur.isEmpty()||cur.getCount()!=expected.getCount()||!ItemStack.isSameItemSameComponents(cur,expected))return false;
+		p.getInventory().setItem(slot,ItemStack.EMPTY);return true;
+	}
+	private void restoreItem(ServerPlayer p,ItemStack item){
+		ItemStack copy=item.copy();if(!p.getInventory().add(copy)&&!copy.isEmpty()){
+			String snbt=ItemCodecHelper.encode(copy,p.level().registryAccess());
+			auction.depositToMail(p.getUUID(),ItemCodecHelper.itemIdOf(copy),copy.getHoverName().getString(),copy.getCount(),snbt,"거래 취소 반환");
+		}
+	}
+	private void openListingRegistration(ServerPlayer p,AuctionService.ListingType type){
+		MarketTab tab=type==AuctionService.ListingType.AUCTION?MarketTab.AUCTION:MarketTab.USER_SHOP;
+		selectInventory(p,"판매할 아이템 선택",(q,slot)->{
+			ItemStack expected=q.getInventory().getItem(slot).copy();
+			inputNumber(q,type==AuctionService.ListingType.AUCTION?"경매 시작가":"판매 가격",1,Long.MAX_VALUE/10,(sp,price)->{
+				if(type==AuctionService.ListingType.AUCTION){
+					InteractiveGui gui=panel(sp,UiTheme.PANEL_DURATION,"경매 기간 선택");int[] h={1,6,24,48};for(int i=0;i<h.length;i++){int hour=h[i];int row=1+(i/2)*2,col=1+i%2*4;card(gui,row,col,row+1,col+2,Items.CLOCK,hour+"시간",qq->confirmListing(qq,slot,expected,type,price,hour));}
+					back(gui,qq->openMarket(qq,tab,0));gui.open(sp);
+				}else confirmListing(sp,slot,expected,type,price,24);
+			},sp->openMarket(sp,tab,0));
+		},q->openMarket(q,tab,0));
+	}
+	private void confirmListing(ServerPlayer p,int slot,ItemStack expected,AuctionService.ListingType type,long price,int hours){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_REGISTER,"판매 등록 확인");
+		gui.setDisplay(13,UiTheme.itemCard(expected,"판매 등록",0xF6D986,List.of(UiTheme.kvLine("가격",EconomyService.formatMoney(price),0xF6D986),UiTheme.kvLine("기간",type==AuctionService.ListingType.AUCTION?hours+"시간":"7일",0xCBD5E1))));
+		card(gui,3,2,4,6,Items.EMERALD,"등록 확정",q->{
+			if(!removeVerified(q,slot,expected)){msg(q,"선택한 아이템이 변경되었습니다.",false);openListingRegistration(q,type);return;}
+			String snbt=ItemCodecHelper.encode(expected,q.level().registryAccess());
+			try{if("{}".equals(snbt))throw new IllegalStateException("아이템 직렬화 실패");
+				auction.createListing(type,q.getUUID(),q.getName().getString(),ItemCodecHelper.itemIdOf(expected),expected.getHoverName().getString(),expected.getCount(),snbt,price,hours);
+			}catch(RuntimeException e){restoreItem(q,expected);msg(q,"등록 실패: 아이템 반환",false);openListingRegistration(q,type);return;}
+			msg(q,"매물 등록 완료",true);openMarket(q,type==AuctionService.ListingType.AUCTION?MarketTab.AUCTION:MarketTab.USER_SHOP,0);
+		});back(gui,q->openListingRegistration(q,type));gui.open(p);
+	}
+	private void openMyBids(ServerPlayer p){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_LIST,"내 최고 입찰");int i=0;for(var l:auction.listByBidder(p.getUUID())){if(i>=45)break;gui.setButton(i++,UiTheme.itemCard(ItemCodecHelper.decode(l.itemSnbt(),l.itemId(),l.itemCount(),p.level().registryAccess()),l.itemName(),0xF6D986,List.of(UiTheme.line(EconomyService.formatMoney(l.highestBid()),0xF6D986),UiTheme.line(timeLeft(l.expiresAt()),0xCBD5E1))),(q,b,in)->openListingDetail(q,l,MarketTab.AUCTION,0));}
+		if(i==0)gui.setDisplay(22,named(Items.PAPER,"최고 입찰 중인 매물이 없습니다",0xCBD5E1,List.of()));
+		back(gui,q->openMarket(q,MarketTab.AUCTION,0));gui.open(p);
+	}
+	private void openListingDetail(ServerPlayer p,AuctionService.Listing l,MarketTab tab,int page){
+		InteractiveGui gui=panel(p,l.sellerUuid().equals(p.getUUID())?UiTheme.PANEL_CANCEL:l.type()==AuctionService.ListingType.AUCTION?UiTheme.PANEL_BID:UiTheme.PANEL_PURCHASE,l.itemName()+" x"+l.itemCount());
+		boolean isAuction=l.type()==AuctionService.ListingType.AUCTION;
+		List<Component> lore=new ArrayList<>();lore.add(UiTheme.kvLine("판매자",l.sellerName(),0xA9C9FF));lore.add(UiTheme.kvLine(isAuction?"시작가":"판매가",EconomyService.formatMoney(l.price()),0xF6D986));
+		if(isAuction){lore.add(UiTheme.kvLine("최고 입찰가",EconomyService.formatMoney(l.highestBid()),0xF6D986));lore.add(UiTheme.kvLine("남은 시간",timeLeft(l.expiresAt()),0xCBD5E1));}
+		gui.setDisplay(13,UiTheme.itemCard(ItemCodecHelper.decode(l.itemSnbt(),l.itemId(),l.itemCount(),p.level().registryAccess()),l.itemName(),0xF6D986,lore));
+		if(!l.sellerUuid().equals(p.getUUID()) && ServerHudManager.isAdmin(p)){
+			btn(gui,53,Items.BARRIER,"관리자 매물 취소",q->{
+				if(!ServerHudManager.isAdmin(q))return;
+				var r=auction.cancelListing(l.id(),q.getUUID(),true);
+				msg(q,r.message(),r.success());openMarket(q,tab,page);
+			});
+		}
+		if(l.sellerUuid().equals(p.getUUID())){
+			card(gui,4,2,4,6,Items.REDSTONE,"매물 취소",q->{var r=auction.cancelListing(l.id(),q.getUUID(),ServerHudManager.isAdmin(q));msg(q,r.message(),r.success());openMarket(q,tab,page);});
+		}else if(isAuction){card(gui,4,2,4,6,Items.EMERALD,"입찰하기",q->inputNumber(q,"입찰 금액",Math.max(l.price(),l.highestBid()+1),Long.MAX_VALUE/10,(sp,n)->{var r=auction.bid(l.id(),sp.getUUID(),sp.getName().getString(),n);msg(sp,r.message(),r.success());openMarket(sp,tab,page);sidebar.refreshNow(sp);},sp->openListingDetail(sp,l,tab,page)));}
+		else card(gui,4,2,4,6,Items.EMERALD,"구매 확정",q->{var r=auction.buyout(l.id(),q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());if(r.success()){sidebar.refreshNow(q);ServerPlayer seller=q.level().getServer().getPlayerList().getPlayer(l.sellerUuid());if(seller!=null&&settings.get(seller.getUUID()).tradeNotify())msg(seller,l.itemName()+" 판매 완료",true);}openMarket(q,tab,page);});
+		back(gui,q->openMarket(q,tab,page));gui.open(p);
+	}
+	private boolean claimOne(ServerPlayer p,AuctionService.MailItem m){
+		if(p.getInventory().getFreeSlot()==-1)return false;
+		var claimed=auction.claimMail(m.id(),p.getUUID());if(claimed==null)return false;
+		ItemStack stack=ItemCodecHelper.decode(claimed.itemSnbt(),claimed.itemId(),claimed.itemCount(),p.level().registryAccess());
+		if(!p.getInventory().add(stack)&&!stack.isEmpty())auction.depositToMail(p.getUUID(),claimed.itemId(),claimed.itemName(),stack.getCount(),ItemCodecHelper.encode(stack,p.level().registryAccess()),claimed.reason());
+		return true;
+	}
+	private void openServerMail(ServerPlayer p,int page){openMail(p,page,false);}
+	private void openPersonalMail(ServerPlayer p,int page){openMail(p,page,true);}
+	private void openMail(ServerPlayer p,int page,boolean personal){
+		List<AuctionService.MailItem> list=auction.getUnclaimedMail(p.getUUID()).stream().filter(m->personal==m.reason().startsWith("개인 우편:")).toList();
+		int pg=Math.max(0,Math.min(page,Math.max(0,(list.size()-1)/28)));InteractiveGui gui=panel(p,UiTheme.PANEL_DIRECTORY,personal?"개인 우편":"서버 우편");
+		for(int i=0;i<28&&pg*28+i<list.size();i++){var m=list.get(pg*28+i);int slot=(1+i/7)*9+1+i%7;gui.setButton(slot,UiTheme.itemCard(ItemCodecHelper.decode(m.itemSnbt(),m.itemId(),m.itemCount(),p.level().registryAccess()),m.itemName(),0x86EFAC,List.of(UiTheme.line(m.reason(),0xCBD5E1))),(q,b,in)->{if(!claimOne(q,m))msg(q,"우편을 받을 공간이 없습니다.",false);openMail(q,pg,personal);});}
+		if(list.isEmpty())gui.setDisplay(22,named(Items.PAPER,"우편이 없습니다",0xCBD5E1,List.of()));
+		btn(gui,0,Items.ARROW,"우편함",this::openMailMenu);
+		btn(gui,4,Items.CHEST,"모두 수령",q->{int count=0;for(var m:list){if(!claimOne(q,m))break;count++;}msg(q,count+"건 수령",true);openMail(q,pg,personal);});
+		if(personal)btn(gui,8,Items.WRITABLE_BOOK,"우편 보내기",this::chooseMailRecipient);
+		if(pg>0)btn(gui,45,Items.ARROW,"이전",q->openMail(q,pg-1,personal));if((pg+1)*28<list.size())btn(gui,53,Items.ARROW,"다음",q->openMail(q,pg+1,personal));gui.open(p);
+	}
+	private void chooseMailRecipient(ServerPlayer p){
+		TextPrompt.open(p,"수신자 닉네임","",(q,query)->{
+			var list=extras.players(query,45);InteractiveGui gui=panel(q,UiTheme.PANEL_LIST,"수신자 선택");int slot=0;
+			for(var target:list)if(!target.uuid().equals(q.getUUID()))gui.setButton(slot++,head(target.uuid(),target.name(),0xA9C9FF,List.of()),(sp,b,in)->selectInventory(sp,"보낼 아이템 선택",(a,inv)->confirmPersonalMail(a,target,inv,a.getInventory().getItem(inv).copy()),a->openPersonalMail(a,0)));
+		if(slot==0)gui.setDisplay(22,named(Items.PAPER,"검색 결과가 없습니다",0xCBD5E1,List.of()));
+			back(gui,sp->openPersonalMail(sp,0));gui.open(q);
+		});
+	}
+	private void confirmPersonalMail(ServerPlayer p,LunaExtras.PlayerRef target,int slot,ItemStack expected){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_MAIL_SEND,"개인 우편 전송 확인");gui.setDisplay(13,UiTheme.itemCard(expected,target.name()+"에게 전송",0xA9C9FF,List.of()));
+		card(gui,3,2,4,6,Items.EMERALD,"보내기",q->{
+			if(!removeVerified(q,slot,expected)){msg(q,"아이템이 변경되었습니다.",false);openPersonalMail(q,0);return;}
+			try{String snbt=ItemCodecHelper.encode(expected,q.level().registryAccess());if("{}".equals(snbt))throw new IllegalStateException();
+				auction.depositToMail(target.uuid(),ItemCodecHelper.itemIdOf(expected),expected.getHoverName().getString(),expected.getCount(),snbt,"개인 우편: "+q.getName().getString());
+			}catch(RuntimeException e){restoreItem(q,expected);msg(q,"전송 실패 · 반환 완료",false);openPersonalMail(q,0);return;}
+			msg(q,"전송 완료",true);ServerPlayer receiver=q.level().getServer().getPlayerList().getPlayer(target.uuid());if(receiver!=null)msg(receiver,"새 개인 우편이 도착했습니다.",true);openPersonalMail(q,0);
+		});back(gui,q->openPersonalMail(q,0));gui.open(p);
+	}
+	private void openGuildList(ServerPlayer p,int page){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_DIRECTORY,"길드 가입");List<GuildService.GuildRankEntry> list=guilds.getTopGuilds(10000);int pg=Math.max(0,page);
+		for(int i=0;i<28&&pg*28+i<list.size();i++){var g=list.get(pg*28+i);gui.setButton((1+i/7)*9+1+i%7,named(Items.SHIELD,g.name()+" ["+g.tag()+"]",0xA9C9FF,List.of(UiTheme.line("Lv."+g.level()+" · "+g.memberCount()+"/21",0xCBD5E1),UiTheme.line(extras.guildOptions(g.id()).openJoin()?"자유 가입":"승인제",0xF6D986))),(q,b,in)->{msg(q,extras.applyToGuild(g.id(),q.getUUID(),q.getName().getString()),true);hud.syncRoleTeam(q);openGuildMenu(q);});}
+		if(list.isEmpty())gui.setDisplay(22,named(Items.PAPER,"가입할 길드가 없습니다",0xCBD5E1,List.of()));
+		btn(gui,0,Items.ARROW,"뒤로",this::openGuildMenu);
+		btn(gui,4,Items.PAPER,"받은 초대 수락",q->{var res=guilds.acceptInvite(q.getUUID(),q.getName().getString());msg(q,res.message(),res.success());hud.syncRoleTeam(q);openGuildMenu(q);});
+		btn(gui,8,Items.SHIELD,"길드 생성",q->TextPrompt.open(q,"길드 이름","",(a,name)->TextPrompt.open(a,"길드 태그","",(b,tag)->{var res=guilds.createGuild(b.getUUID(),b.getName().getString(),name,tag);msg(b,res.message(),res.success());hud.syncRoleTeam(b);openGuildMenu(b);})));
+		if(pg>0)btn(gui,45,Items.ARROW,"이전",q->openGuildList(q,pg-1));if((pg+1)*28<list.size())btn(gui,53,Items.ARROW,"다음",q->openGuildList(q,pg+1));gui.open(p);
+	}
+	private void openGuildVaultMenu(ServerPlayer p){
+		var opt=guilds.getGuildByPlayer(p.getUUID());if(opt.isEmpty()){openGuildMenu(p);return;}
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_GUILD_SAFE,"길드 금고",rp));mainCard(gui,1,0,4,4,Items.GOLD_INGOT,"공동 자금",rp,this::openGuildMoney);
+		mainCard(gui,1,5,4,8,Items.ENDER_CHEST,"공동 창고",rp,q->openGuildItems(q,0));back(gui,this::openGuildMenu);gui.open(p);
+	}
+	private void openGuildMoney(ServerPlayer p){
+		var g=guilds.getGuildByPlayer(p.getUUID()).orElse(null);if(g==null){openGuildMenu(p);return;}
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_GUILD_MONEY,"공동 자금",rp));gui.setDisplay(13,named(Items.GOLD_BLOCK,EconomyService.formatMoney(g.vaultBalance()),0xF6D986,List.of()));
+		mainCard(gui,3,1,4,3,Items.EMERALD,"입금",rp,q->inputNumber(q,"입금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.depositVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
+		mainCard(gui,3,5,4,7,Items.GOLD_INGOT,"출금 · 길드장",rp,q->inputNumber(q,"출금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.withdrawVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
+		back(gui,this::openGuildVaultMenu);gui.open(p);
+	}
+	private void openGuildItems(ServerPlayer p,int page){
+		var g=guilds.getGuildByPlayer(p.getUUID()).orElse(null);if(g==null){openGuildMenu(p);return;}
+		int cap=extras.guildCapacity(g.level());int pg=Math.max(0,Math.min(page,(cap-1)/45));InteractiveGui gui=panel(p,UiTheme.PANEL_STORAGE,"공동 창고 · "+(pg+1)+"/"+((cap+44)/45));
+		for(var item:extras.guildItems(g.id())){if(item.slot()/45!=pg)continue;gui.setButton(item.slot()%45,UiTheme.itemCard(ItemCodecHelper.decode(item.snbt(),item.id(),item.count(),p.level().registryAccess()),item.name(),0xF6D986,List.of(UiTheme.line("클릭하여 우편함으로 출고",0xCBD5E1))),(q,b,in)->{boolean ok=extras.withdrawGuildItem(g.id(),item.slot(),q.getUUID(),q.getName().getString());msg(q,ok?"서버 우편으로 출고했습니다.":"권한이 없거나 이미 출고되었습니다.",ok);openGuildItems(q,pg);});}
+		btn(gui,45,Items.ARROW,"금고 메뉴",this::openGuildVaultMenu);
+		btn(gui,46,Items.CHEST,"입고",q->selectInventory(q,"입고할 아이템",(a,slot)->{
+			ItemStack expected=a.getInventory().getItem(slot).copy();String snbt=ItemCodecHelper.encode(expected,a.level().registryAccess());if("{}".equals(snbt)||!removeVerified(a,slot,expected)){msg(a,"입고할 수 없는 아이템",false);openGuildItems(a,pg);return;}
+			boolean ok;
+			try{ok=extras.storeGuildItem(g.id(),a.getUUID(),a.getName().getString(),cap,ItemCodecHelper.itemIdOf(expected),expected.getHoverName().getString(),expected.getCount(),snbt);}catch(RuntimeException ex){ok=false;}
+			if(!ok)restoreItem(a,expected);msg(a,ok?"입고 완료":"입고 실패 · 반환",ok);openGuildItems(a,pg);
+		},a->openGuildItems(a,pg)));
+		if(pg>0)btn(gui,47,Items.ARROW,"이전 페이지",q->openGuildItems(q,pg-1));
+		btn(gui,49,Items.BOOK,"입출고 기록",q->{InteractiveGui logs=panel(q,UiTheme.PANEL_LIST,"입출고 기록");int i=0;for(var log:extras.guildLog(g.id()))logs.setDisplay(i++,named(Items.PAPER,log.actor()+" · "+log.action(),0xA9C9FF,List.of(UiTheme.line(log.itemName()+" x"+log.count(),0xCBD5E1))));back(logs,sp->openGuildItems(sp,pg));logs.open(q);});
+		if((pg+1)*45<cap)btn(gui,53,Items.ARROW,"다음 페이지",q->openGuildItems(q,pg+1));gui.open(p);
+	}
+	private void openGuildManage(ServerPlayer p){
+		var g=guilds.getGuildByPlayer(p.getUUID()).orElse(null);if(g==null){openGuildMenu(p);return;}
+		var o=extras.guildOptions(g.id());InteractiveGui gui=panel(p,UiTheme.PANEL_MANAGE,"길드 관리");
+		btn(gui,11,Items.PAPER,"가입 방식 · "+(o.openJoin()?"자유 가입":"승인제"),q->{extras.setOptions(g.id(),q.getUUID(),!o.openJoin(),o.withdrawRole());openGuildManage(q);});
+		btn(gui,13,Items.ENDER_CHEST,"출고 권한 · "+o.withdrawRole(),q->{String next=switch(o.withdrawRole()){case "MEMBER"->"KNIGHT";case "KNIGHT"->"LEADER";default->"MEMBER";};extras.setOptions(g.id(),q.getUUID(),o.openJoin(),next);openGuildManage(q);});
+		btn(gui,15,Items.PLAYER_HEAD,"가입 신청",q->openGuildApplications(q,g.id()));
+		card(gui,3,2,3,6,Items.BARRIER,"길드 탈퇴",who->{
+			InteractiveGui confirm=panel(who,UiTheme.PANEL_LEAVE,"정말 탈퇴할까요?");
+			back(confirm,this::openGuildManage);
+			card(confirm,2,2,3,6,Items.BARRIER,"탈퇴 확정",q->{
+				if(guilds.getGuildByPlayer(q.getUUID()).filter(now->now.id()==g.id()).isEmpty()){openGuildMenu(q);return;}
+				var r=guilds.leaveGuild(q.getUUID());msg(q,r.message(),r.success());hud.syncRoleTeam(q);openGuildMenu(q);});
+			confirm.open(who);
+		});
+		back(gui,this::openGuild);gui.open(p);
+	}
+	private void openGuildApplications(ServerPlayer p,long guild){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_LIST,"가입 신청 · 좌 승인 / 우 거절");int slot=0;
+		for(var req:extras.applications(guild)){if(slot>=45)break;gui.setButton(slot++,head(req.uuid(),req.name(),0xA9C9FF,List.of()),(q,b,in)->{if(b!=0&&b!=1)return;boolean ok=extras.handleApplication(guild,q.getUUID(),req.uuid(),b==0);msg(q,ok?"처리 완료":"처리 실패",ok);ServerPlayer target=q.level().getServer().getPlayerList().getPlayer(req.uuid());if(ok&&target!=null){hud.syncRoleTeam(target);msg(target,b==0?"길드 가입 승인":"길드 가입 거절",b==0);}openGuildApplications(q,guild);});}
+		if(slot==0)gui.setDisplay(22,named(Items.PAPER,"가입 신청이 없습니다",0xCBD5E1,List.of()));
+		back(gui,this::openGuildManage);gui.open(p);
 	}
 
 	// =========================================================================
 	// 4. 길드 관리 (Guild)
 	// =========================================================================
 	public void openGuild(ServerPlayer player) {
+		if(guilds.getGuildByPlayer(player.getUUID()).isEmpty()){openGuildMenu(player);return;}
 		boolean rp = rp(player);
 		Optional<GuildService.GuildInfo> optGuild = guilds.getGuildByPlayer(player.getUUID());
 		Optional<GuildService.GuildMember> me = guilds.getMember(player.getUUID());
@@ -779,15 +754,10 @@ public final class DalMarketScreens {
 			), rp, Items.DIAMOND_SWORD), (p, b, i) -> openSummonConfirm(p));
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW),
-			(p, b, i) -> openHub(p));
-		gui.setWideButton(5, 3, 5, 5, UiTheme.wideHitbox("길드 채팅 ON", 0xFACC15, List.of(), rp, Items.BOOK), (p, b, i) -> {
-			settings.setChatChannel(p.getUUID(), PlayerSettingsService.ChatChannel.GUILD);
-			p.sendSystemMessage(Component.literal("✦ 길드 채팅 채널로 전환되었습니다.").withStyle(ChatFormatting.GOLD));
-			p.closeContainer();
-		});
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER),
-			(p, b, i) -> p.closeContainer());
+		mainCard(gui,5,0,5,1,Items.ARROW,"길드 메뉴",rp,this::openGuildMenu);
+		mainCard(gui,5,2,5,3,Items.PLAYER_HEAD,"길드원 초대",rp,q->choosePlayer(q,"길드원 초대",(a,b)->{var r=guilds.invitePlayer(a.getUUID(),a.getName().getString(),b.getUUID());msg(a,r.message(),r.success());if(r.success())b.sendSystemMessage(Component.literal(a.getName().getString()+"님의 길드 초대 ").append(Component.literal("[수락]").withStyle(Style.EMPTY.withColor(0x86EFAC).withClickEvent(new ClickEvent.RunCommand("/길드 수락")))));openGuild(a);},this::openGuild));
+		mainCard(gui,5,4,5,5,Items.COMPARATOR,"길드 관리",rp,this::openGuildManage);
+		mainCard(gui,5,6,5,8,Items.ENDER_CHEST,"금고",rp,this::openGuildVaultMenu);
 
 		gui.open(player);
 	}
@@ -860,7 +830,7 @@ public final class DalMarketScreens {
 			}
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("뒤로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openSocialMenu(p));
 		gui.setWideButton(5, 3, 5, 5, UiTheme.wideHitbox("팀 탈퇴하기", 0xF87171, List.of(), rp, Items.REDSTONE), (p, b, i) -> {
 			var res = teams.leaveOrDisconnect(p.getUUID());
 			p.sendSystemMessage(Component.literal((res.success() ? "✦ " : "✖ ") + res.message()).withStyle(ChatFormatting.YELLOW));
@@ -957,7 +927,7 @@ public final class DalMarketScreens {
 			}
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("뒤로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
 
 		gui.open(player);
@@ -1083,202 +1053,53 @@ public final class DalMarketScreens {
 	// 8. 개인 설정 & 채팅 채널 (Settings)
 	// =========================================================================
 	public void openSettings(ServerPlayer player) {
-		PlayerSettingsService.Settings st = settings.get(player.getUUID());
-		boolean rp = st.resourcePackUi();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SETTINGS, "채팅 채널 & 개인 설정", rp))
-			.withKey("settings");
+		boolean rp=rp(player);var st=settings.get(player.getUUID());
+		InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_SETTINGS,"개인 설정",rp)).withKey("settings_new");
+		mainCard(gui,1,0,1,8,st.hpBarEnabled()?Items.EMERALD:Items.REDSTONE,"공격 대상 HP바 · "+(st.hpBarEnabled()?"ON":"OFF"),rp,q->{settings.toggleHpBar(q.getUUID());openSettings(q);});
+		mainCard(gui,2,0,2,8,st.tradeNotify()?Items.EMERALD:Items.REDSTONE,"거래소 알림 · "+(st.tradeNotify()?"ON":"OFF"),rp,q->{settings.toggleTradeNotify(q.getUUID());openSettings(q);});
+		mainCard(gui,3,0,3,8,st.sidebarEnabled()?Items.EMERALD:Items.REDSTONE,"사이드바 HUD · "+(st.sidebarEnabled()?"ON":"OFF"),rp,q->{settings.toggleSidebar(q.getUUID());sidebar.refreshNow(q);openSettings(q);});
 
-		// Row 1: 3 Wide Chat Channel Buttons (0..2, 3..5, 6..8)
-		gui.setWideButton(1, 0, 1, 2, UiTheme.wideHitbox("전체 채팅", st.chatChannel() == PlayerSettingsService.ChatChannel.ALL ? 0x4ADE80 : 0xCBD5E1,
-			List.of(UiTheme.line("서버 전체 플레이어와 대화합니다.", 0x94A3B8)), rp, Items.PAPER), (p, b, i) -> {
-			settings.setChatChannel(p.getUUID(), PlayerSettingsService.ChatChannel.ALL);
-			openSettings(p);
-		});
-		gui.setWideButton(1, 3, 1, 5, UiTheme.wideHitbox("길드 채팅", st.chatChannel() == PlayerSettingsService.ChatChannel.GUILD ? 0x4ADE80 : 0xFACC15,
-			List.of(UiTheme.line("길드원끼리만 대화합니다.", 0x94A3B8)), rp, Items.GOLD_INGOT), (p, b, i) -> {
-			settings.setChatChannel(p.getUUID(), PlayerSettingsService.ChatChannel.GUILD);
-			openSettings(p);
-		});
-		gui.setWideButton(1, 6, 1, 8, UiTheme.wideHitbox("팀 채팅", st.chatChannel() == PlayerSettingsService.ChatChannel.TEAM ? 0x4ADE80 : 0x5EEAD4,
-			List.of(UiTheme.line("팀원끼리만 대화합니다.", 0x94A3B8)), rp, Items.DIAMOND), (p, b, i) -> {
-			settings.setChatChannel(p.getUUID(), PlayerSettingsService.ChatChannel.TEAM);
-			openSettings(p);
-		});
-
-		// Rows 2-3: 3 Wide Toggle Cards (toggle switch icon centered on slots 28, 31, 34)
-		gui.setWideButton(2, 0, 3, 2, UiTheme.wideHitbox("공격 대상 HP바: " + (st.hpBarEnabled() ? "ON" : "OFF"),
-			st.hpBarEnabled() ? 0x4ADE80 : 0xF87171, List.of(UiTheme.line("클릭하여 ON/OFF 전환", 0xCBD5E1)), rp, Items.PAPER), (p, b, i) -> {
-			settings.toggleHpBar(p.getUUID());
-			openSettings(p);
-		});
-		gui.setButton(28, UiTheme.iconButton(st.hpBarEnabled() ? "icon_toggle_on" : "icon_toggle_off",
-			"공격 대상 HP바: " + (st.hpBarEnabled() ? "ON" : "OFF"), st.hpBarEnabled() ? 0x4ADE80 : 0xF87171,
-			List.of(UiTheme.line("플레이어/몹 공격 시 상단 HP바 표시 여부", 0xCBD5E1)), rp, st.hpBarEnabled() ? Items.EMERALD : Items.COAL), (p, b, i) -> {
-			settings.toggleHpBar(p.getUUID());
-			openSettings(p);
-		});
-
-		gui.setWideButton(2, 3, 3, 5, UiTheme.wideHitbox("HD 리소스팩 UI: " + (st.resourcePackUi() ? "ON" : "OFF"),
-			st.resourcePackUi() ? 0x4ADE80 : 0xF87171, List.of(UiTheme.line("클릭하여 ON/OFF 전환", 0xCBD5E1)), rp, Items.PAPER), (p, b, i) -> {
-			settings.toggleResourcePackUi(p.getUUID());
-			hud.syncRoleTeam(p);
-			openSettings(p);
-		});
-		gui.setButton(31, UiTheme.iconButton(st.resourcePackUi() ? "icon_toggle_on" : "icon_toggle_off",
-			"HD 리소스팩 UI: " + (st.resourcePackUi() ? "ON" : "OFF"), st.resourcePackUi() ? 0x4ADE80 : 0xF87171,
-			List.of(UiTheme.line("리소스팩 미적용 시 OFF로 전환 가능", 0xCBD5E1)), rp, st.resourcePackUi() ? Items.EMERALD : Items.COAL), (p, b, i) -> {
-			settings.toggleResourcePackUi(p.getUUID());
-			hud.syncRoleTeam(p);
-			openSettings(p);
-		});
-
-		gui.setWideButton(2, 6, 3, 8, UiTheme.wideHitbox("거래소 알림: " + (st.tradeNotify() ? "ON" : "OFF"),
-			st.tradeNotify() ? 0x4ADE80 : 0xF87171, List.of(UiTheme.line("클릭하여 ON/OFF 전환", 0xCBD5E1)), rp, Items.PAPER), (p, b, i) -> {
-			settings.toggleTradeNotify(p.getUUID());
-			openSettings(p);
-		});
-		gui.setButton(34, UiTheme.iconButton(st.tradeNotify() ? "icon_toggle_on" : "icon_toggle_off",
-			"거래소 알림: " + (st.tradeNotify() ? "ON" : "OFF"), st.tradeNotify() ? 0x4ADE80 : 0xF87171,
-			List.of(UiTheme.line("거래소 판매/낙찰 알림 표시 여부", 0xCBD5E1)), rp, st.tradeNotify() ? Items.EMERALD : Items.COAL), (p, b, i) -> {
-			settings.toggleTradeNotify(p.getUUID());
-			openSettings(p);
-		});
-
-		// Row 4: Sidebar HUD Toggle (cols 3..5, switch icon on slot 40)
-		gui.setWideButton(4, 3, 4, 5, UiTheme.wideHitbox("사이드바 HUD: " + (st.sidebarEnabled() ? "ON" : "OFF"),
-			st.sidebarEnabled() ? 0x4ADE80 : 0xF87171, List.of(
-				UiTheme.line("우측 실시간 사이드바 HUD 표시 여부 (/사이드바)", 0xCBD5E1),
-				UiTheme.line("▸ 클릭하여 ON/OFF 전환", 0xFACC15)
-			), rp, Items.PAPER), (p, b, i) -> {
-			settings.toggleSidebar(p.getUUID());
-			sidebar.refreshNow(p);
-			openSettings(p);
-		});
-		gui.setButton(40, UiTheme.iconButton(st.sidebarEnabled() ? "icon_toggle_on" : "icon_toggle_off",
-			"사이드바 HUD: " + (st.sidebarEnabled() ? "ON" : "OFF"), st.sidebarEnabled() ? 0x4ADE80 : 0xF87171,
-			List.of(UiTheme.line("우측 실시간 사이드바 HUD 표시 여부 (/사이드바)", 0xCBD5E1)), rp, st.sidebarEnabled() ? Items.EMERALD : Items.COAL), (p, b, i) -> {
-			settings.toggleSidebar(p.getUUID());
-			sidebar.refreshNow(p);
-			openSettings(p);
-		});
-
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
-		gui.setWideButton(5, 2, 5, 6, UiTheme.wideHitbox("채팅창 원클릭 전환 바 출력", 0xFACC15, List.of(), rp, Items.PAPER), (p, b, i) -> {
-			p.closeContainer();
-			chat.sendClickableChannelBar(p);
-		});
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
-
-		gui.openOrRefresh(player);
+		gui.setButton(16,UiTheme.iconButton(st.hpBarEnabled()?"icon_toggle_on":"icon_toggle_off","공격 대상 HP바",0xA9C9FF,List.of(),rp,st.hpBarEnabled()?Items.EMERALD:Items.REDSTONE),(q,b,in)->{settings.toggleHpBar(q.getUUID());openSettings(q);});
+		gui.setButton(25,UiTheme.iconButton(st.tradeNotify()?"icon_toggle_on":"icon_toggle_off","거래소 알림",0xA9C9FF,List.of(),rp,st.tradeNotify()?Items.EMERALD:Items.REDSTONE),(q,b,in)->{settings.toggleTradeNotify(q.getUUID());openSettings(q);});
+		gui.setButton(34,UiTheme.iconButton(st.sidebarEnabled()?"icon_toggle_on":"icon_toggle_off","사이드바 HUD",0xA9C9FF,List.of(),rp,st.sidebarEnabled()?Items.EMERALD:Items.REDSTONE),(q,b,in)->{settings.toggleSidebar(q.getUUID());sidebar.refreshNow(q);openSettings(q);});
+		back(gui,this::openHub);gui.openOrRefresh(player);
 	}
 
 	// =========================================================================
 	// 9. 명예의 전당 (Hall of Fame: WEALTH, GUILD, BOUNTY, SKILLS, CHECKIN)
 	// =========================================================================
 	public void openWealthRank(ServerPlayer player) {
-		openHallOfFame(player, RankTab.WEALTH);
+		openRankMenu(player);
 	}
 
 	public void openHallOfFame(ServerPlayer player, RankTab tab) {
-		boolean rp = rp(player);
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "명예의 전당 · " + tab.label, rp))
-			.withKey("hall_of_fame_" + tab.name());
-
-		// Row 0: 5 Rank Tabs (slots 2..6) + My Skills shortcut (slot 8)
-		RankTab[] tabs = RankTab.values();
-		for (int i = 0; i < tabs.length; i++) {
-			RankTab t = tabs[i];
-			boolean active = t == tab;
-			gui.setButton(2 + i, UiTheme.itemCard(
-				new ItemStack(t.iconItem),
-				(active ? "★ " : "") + t.label,
-				active ? t.colorRgb : 0xCBD5E1,
-				List.of(UiTheme.line(active ? "현재 보고 있는 랭킹입니다." : "▸ 클릭하여 보기", active ? 0x4ADE80 : 0x94A3B8))
-			), (p, b, in) -> openHallOfFame(p, t));
+		openLeaderboard(player,tab,0);
+	}
+ 
+	private record RankLine(UUID uuid,String label,String value) {}
+	private void openLeaderboard(ServerPlayer p,RankTab tab,int page){
+		InteractiveGui gui=panel(p,UiTheme.PANEL_LEADERBOARD,"명예의 전당 · "+tab.label);
+		btn(gui,0,Items.ARROW,"뒤로",this::openRankMenu);
+		RankTab[] tabs=RankTab.values();for(int i=0;i<tabs.length;i++){var t=tabs[i];card(gui,0,1+i*2,0,2+i*2,t.iconItem,t.label,q->openLeaderboard(q,t,0));}
+		List<RankLine> lines=new ArrayList<>();
+		UUID self=p.getUUID();
+		switch(tab){
+			case GUILD -> { for(var e:guilds.getTopGuilds(10000))lines.add(new RankLine(null,e.name()+" ["+e.tag()+"]","Lv."+e.level()+" · "+e.memberCount()+"/21")); }
+			case FAME -> { for(var e:bounties.getTopFame(10000))lines.add(new RankLine(e.uuid(),e.name(),String.format("%,d",e.fame()))); }
+			case LEVEL -> { for(var e:permLevels.getTopLevels(10000))lines.add(new RankLine(e.uuid(),e.name(),"Lv."+e.level())); }
+			case CHECKIN -> { for(var e:quests.getTopCheckInStreaks(10000))lines.add(new RankLine(e.uuid(),e.name(),e.streak()+"일")); }
 		}
-
-		gui.setButton(8, UiTheme.itemCard(new ItemStack(Items.DIAMOND_PICKAXE), "내 생활 스킬 보기", 0x4ADE80, List.of(
-			UiTheme.line("채광 · 전투 · 농사 · 벌목 레벨 확인", 0xCBD5E1),
-			UiTheme.line("▸ 클릭하여 /스킬 열기", 0xFACC15)
-		)), (p, b, in) -> openMySkills(p));
-
-		switch (tab) {
-			case WEALTH -> {
-				List<EconomyService.BalanceEntry> top = economy.getTopBalances(28);
-				for (int i = 0; i < top.size(); i++) {
-					EconomyService.BalanceEntry e = top.get(i);
-					int slot = (1 + i / 7) * 9 + (1 + i % 7);
-					int rgb = rankColor(i);
-					gui.setDisplay(slot, UiTheme.iconButton(i < 3 ? "icon_rank" : "icon_wallet",
-						"#" + (i + 1) + " " + e.name(), rgb,
-						List.of(UiTheme.kvLine("보유 금액", EconomyService.formatMoney(e.balance()), 0x4ADE80)), rp, Items.GOLD_NUGGET));
-				}
-			}
-			case GUILD -> {
-				List<GuildService.GuildRankEntry> top = guilds.getTopGuilds(28);
-				for (int i = 0; i < top.size(); i++) {
-					GuildService.GuildRankEntry g = top.get(i);
-					int slot = (1 + i / 7) * 9 + (1 + i % 7);
-					int rgb = rankColor(i);
-					gui.setDisplay(slot, UiTheme.itemCard(new ItemStack(i < 3 ? Items.GOLDEN_HELMET : Items.SHIELD),
-						"#" + (i + 1) + " [" + g.tag() + "] " + g.name(), rgb,
-						List.of(
-							UiTheme.kvLine("길드 레벨", "Lv." + g.level(), 0xFACC15),
-							UiTheme.kvLine("누적 공헌도", String.format("%,d", g.contribution()), 0x5EEAD4),
-							UiTheme.kvLine("길드 금고", EconomyService.formatMoney(g.vaultBalance()), 0x4ADE80),
-							UiTheme.kvLine("길드원", g.memberCount() + " / " + GuildService.MAX_MEMBERS + "명", 0xCBD5E1)
-						)));
-				}
-			}
-			case BOUNTY -> {
-				List<BountyService.BountyEntry> top = bounties.getTopBounties(28);
-				MinecraftServer server = player.level().getServer();
-				for (int i = 0; i < top.size(); i++) {
-					BountyService.BountyEntry e = top.get(i);
-					int slot = (1 + i / 7) * 9 + (1 + i % 7);
-					boolean online = server != null && server.getPlayerList().getPlayer(e.targetUuid()) != null;
-					gui.setDisplay(slot, UiTheme.itemCard(
-						new ItemStack(online ? Items.PLAYER_HEAD : Items.SKELETON_SKULL),
-						"#" + (i + 1) + " " + e.targetName(), rankColor(i),
-						List.of(
-							UiTheme.kvLine("누적 현상금", EconomyService.formatMoney(e.totalAmount()), 0xFB7185),
-							UiTheme.kvLine("상태", online ? "● 온라인" : "○ 오프라인", online ? 0x4ADE80 : 0x64748B)
-						)));
-				}
-			}
-			case SKILLS -> {
-				List<SkillService.SkillRankEntry> top = skills.getTopSkillPlayers(28);
-				for (int i = 0; i < top.size(); i++) {
-					SkillService.SkillRankEntry e = top.get(i);
-					int slot = (1 + i / 7) * 9 + (1 + i % 7);
-					gui.setDisplay(slot, UiTheme.itemCard(
-						new ItemStack(i < 3 ? Items.NETHERITE_PICKAXE : Items.DIAMOND_PICKAXE),
-						"#" + (i + 1) + " " + e.name(), rankColor(i),
-						List.of(
-							UiTheme.kvLine("종합 스킬 레벨", "Lv." + e.totalLevel() + " / " + (SkillService.MAX_LEVEL * 4), 0x4ADE80),
-							UiTheme.kvLine("누적 경험치", String.format("%,d XP", e.totalXp()), 0x5EEAD4)
-						)));
-				}
-			}
-			case CHECKIN -> {
-				List<QuestService.CheckInRankEntry> top = quests.getTopCheckInStreaks(28);
-				for (int i = 0; i < top.size(); i++) {
-					QuestService.CheckInRankEntry e = top.get(i);
-					int slot = (1 + i / 7) * 9 + (1 + i % 7);
-					gui.setDisplay(slot, UiTheme.itemCard(
-						new ItemStack(i < 3 ? Items.NETHER_STAR : Items.AMETHYST_SHARD),
-						"#" + (i + 1) + " " + e.name(), rankColor(i),
-						List.of(
-							UiTheme.kvLine("연속 출석", e.streak() + "일차", 0xF472B6),
-							UiTheme.kvLine("누적 출석", e.totalDays() + "일", 0xFACC15)
-						)));
-				}
-			}
+		int[] order={1,0,2};for(int j=0;j<3;j++){int n=order[j];if(lines.size()<=n)continue;var e=lines.get(n);int slot=19+j*3;
+			gui.setDisplay(slot,e.uuid()==null?named(Items.SHIELD,"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))):head(e.uuid(),"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))));
 		}
-
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
-		gui.openOrRefresh(player);
+		for(int j=0;j<2;j++){int n=3+page*2+j;if(n>=lines.size())continue;var e=lines.get(n);gui.setDisplay(30+j*9,e.uuid()==null?named(Items.SHIELD,"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))):head(e.uuid(),"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))));}
+		String rank="미등록";String value="";
+		String myGuild=guilds.getGuildByPlayer(self).map(g->g.name()+" ["+g.tag()+"]").orElse("");
+		for(int i=0;i<lines.size();i++){var e=lines.get(i);if(self.equals(e.uuid())||(tab==RankTab.GUILD&&e.label().equals(myGuild))){rank=(i+1)+"위";value=e.value();break;}}
+		gui.setDisplay(49,named(Items.PAPER,"내 순위: "+rank,0xF6D986,List.of(UiTheme.line(value,0xCBD5E1))));
+		if(page>0)btn(gui,45,Items.ARROW,"이전",q->openLeaderboard(q,tab,page-1));
+		if(3+(page+1)*2<lines.size())btn(gui,53,Items.ARROW,"다음",q->openLeaderboard(q,tab,page+1));
+		gui.open(p);
 	}
 
 	private static int rankColor(int idx) {
@@ -1294,7 +1115,7 @@ public final class DalMarketScreens {
 		long todayEarned = skills.getTodayBonusEarned(player.getUUID());
 		int totalLevel = list.stream().mapToInt(SkillService.SkillProgress::level).sum();
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "내 생활 스킬 · 종합 Lv." + totalLevel, rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_SKILLS, "내 생활 스킬 · 종합 Lv." + totalLevel, rp));
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_rank", "생활 스킬 요약", 0xFACC15, List.of(
 			UiTheme.kvLine("종합 레벨", "Lv." + totalLevel + " / " + (SkillService.MAX_LEVEL * 4), 0x4ADE80),
@@ -1309,9 +1130,9 @@ public final class DalMarketScreens {
 			UiTheme.line("• 광석 섬세한 손길 / 설치 블록 재채굴은 제외", 0x94A3B8)
 		), rp, Items.BOOK));
 
-		gui.setButton(8, UiTheme.iconButton("icon_rank", "생활 스킬 랭킹 보기", 0xFACC15, List.of(
-			UiTheme.line("▸ 클릭하여 명예의 전당(스킬) 열기", 0x4ADE80)
-		), rp, Items.GOLDEN_PICKAXE), (p, b, i) -> openHallOfFame(p, RankTab.SKILLS));
+		gui.setButton(8, UiTheme.iconButton("icon_rank", "통합 레벨 랭킹 보기", 0xFACC15, List.of(
+			UiTheme.line("▸ 클릭하여 명예의 전당(레벨) 열기", 0x4ADE80)
+		), rp, Items.GOLDEN_PICKAXE), (p, b, i) -> openHallOfFame(p, RankTab.LEVEL));
 
 		int[] slots = {19, 21, 23, 25};
 		for (int i = 0; i < Math.min(4, list.size()); i++) {
@@ -1338,8 +1159,11 @@ public final class DalMarketScreens {
 			));
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("뒤로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
+		var level=permLevels.get(player.getUUID());
+		gui.setDisplay(4,named(Items.EXPERIENCE_BOTTLE,"통합 레벨 Lv."+level.level()+"/1000",0xF6D986,List.of(UiTheme.kvLine("경험치",level.xp()+"/"+level.requiredXp(),0xA9C9FF))));
+		btn(gui,45,Items.ARROW,"마이홈",this::openMyHome);
 		gui.open(player);
 	}
 
@@ -1473,7 +1297,7 @@ public final class DalMarketScreens {
 			}
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("뒤로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openSocialMenu(p));
 		if (safePage > 0) {
 			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openFriends(p, tab, safePage - 1));
@@ -1491,13 +1315,16 @@ public final class DalMarketScreens {
 	// 11. 어드민 관리 대시보드 & 개별 유저 관리 (Admin)
 	// =========================================================================
 	public void openAdminPanel(ServerPlayer admin) {
+		openAdminPanel(admin, 0);
+	}
+	private void openAdminPanel(ServerPlayer admin, int requestedPage) {
 		if (!ServerHudManager.isAdmin(admin)) {
 			admin.sendSystemMessage(Component.literal("✖ 관리자(OP) 권한이 필요합니다.").withStyle(ChatFormatting.RED));
 			return;
 		}
 		boolean rp = rp(admin);
 		MinecraftServer server = admin.level().getServer();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_MARKET, "어드민 관리 대시보드", rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_ADMIN, "어드민 관리 대시보드", rp));
 
 		// Row 0: Server-wide quick controls
 		gui.setButton(0, UiTheme.iconButton("icon_trend_flat", "전체 시세 기본가 초기화", 0xFACC15, List.of(
@@ -1557,8 +1384,11 @@ public final class DalMarketScreens {
 		// Rows 1..4 (4x7): Online player management roster
 		if (server != null) {
 			List<ServerPlayer> players = server.getPlayerList().getPlayers();
-			for (int i = 0; i < Math.min(28, players.size()); i++) {
-				ServerPlayer target = players.get(i);
+		int page = Math.max(0, Math.min(requestedPage, (players.size()-1)/28));
+		if(page>0)btn(gui,48,Items.ARROW,"이전 페이지",q->openAdminPanel(q,page-1));
+		if((page+1)*28<players.size())btn(gui,50,Items.ARROW,"다음 페이지",q->openAdminPanel(q,page+1));
+			for (int i = 0; i < Math.min(28, players.size()-page*28); i++) {
+				ServerPlayer target = players.get(page*28+i);
 				int slot = (1 + i / 7) * 9 + (1 + i % 7);
 				long bal = economy.getBalance(target.getUUID());
 				boolean inCombat = combat.isInCombat(target.getUUID());
@@ -1589,7 +1419,7 @@ public final class DalMarketScreens {
 		boolean rp = rp(admin);
 		long bal = economy.getBalance(target.getUUID());
 		String tName = target.getName().getString();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "유저 관리 · " + tName, rp))
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_USER, "유저 관리 · " + tName, rp))
 			.withKey("admin_player_" + target.getUUID());
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_wallet", tName, 0xFACC15, List.of(
@@ -1667,7 +1497,7 @@ public final class DalMarketScreens {
 		boolean rp = rp(admin);
 		ItemStack hand = admin.getMainHandItem();
 		boolean hasItem = !hand.isEmpty();
-		InteractiveGui gui = new InteractiveGui(3, UiTheme.containerTitle(UiTheme.GUI_CONFIRM, "어드민 아이템 에디터", rp))
+		InteractiveGui gui = new InteractiveGui(3, UiTheme.containerTitle(UiTheme.PANEL_EDITOR, "어드민 아이템 에디터", rp))
 			.withKey("admin_item_editor");
 
 		// Slot 4: Main hand preview
@@ -1821,21 +1651,25 @@ public final class DalMarketScreens {
 	// =========================================================================
 	public void openAchievements(ServerPlayer player, int page) {
 		boolean rp = rp(player);
-		List<AchievementService.AchievementDef> all = achievements.listAll();
+		List<AchievementService.AchievementDef> all = achievements.listAll().stream().filter(d->!d.key().equals(AchievementService.ACH_ALL_LEGEND)).toList();
 		Set<String> unlocked = achievements.getUnlockedKeys(player.getUUID());
+		long completed=all.stream().filter(d->unlocked.contains(d.key())).count();
 		int perPage = 28;
 		int maxPage = Math.max(0, (all.size() - 1) / perPage);
 		int safePage = Math.max(0, Math.min(page, maxPage));
 		int start = safePage * perPage;
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "달빛상회 업적 (" + unlocked.size() + "/" + all.size() + ")", rp))
-			.withKey("achievements_" + safePage);
+		InteractiveGui gui = new InteractiveGui(6,UiTheme.containerTitle(UiTheme.PANEL_ACHIEVEMENTS,"업적 (" + completed + "/" + all.size() + ")",rp))
+			.withKey("achievements_" + safePage + "_" + completed);
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_rank", "내 업적 달성 현황", 0xFACC15, List.of(
-			UiTheme.kvLine("달성 업적", unlocked.size() + " / " + all.size() + "개", 0x4ADE80),
+			UiTheme.kvLine("달성 업적", completed + " / " + all.size() + "개", 0x4ADE80),
 			UiTheme.line("전설 업적을 달성하면 전용 화려한 칭호와", 0xCBD5E1),
 			UiTheme.line("서버 전체 접속 알림 효과를 획득할 수 있습니다!", 0xF472B6)
 		), rp, Items.NETHER_STAR));
+
+		boolean legend=unlocked.contains(AchievementService.ACH_ALL_LEGEND);
+		gui.setDisplay(4,named(Items.NETHER_STAR,legend?"전설 · 달성 완료":"전설 · 최종 업적",0xF6D986,List.of(UiTheme.line("기존 전설 조건 12개 모두 달성",0xCBD5E1))));
 
 		for (int i = 0; i < perPage && start + i < all.size(); i++) {
 			AchievementService.AchievementDef def = all.get(start + i);
@@ -1875,7 +1709,7 @@ public final class DalMarketScreens {
 			gui.setDisplay(slot, card);
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("마이홈으로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		if (safePage > 0) {
 			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openAchievements(p, safePage - 1));
@@ -1889,17 +1723,23 @@ public final class DalMarketScreens {
 	}
 
 	public void openAdminPlayerTitles(ServerPlayer admin, ServerPlayer target) {
+		openAdminPlayerTitles(admin, target, 0);
+	}
+	private void openAdminPlayerTitles(ServerPlayer admin, ServerPlayer target, int requestedPage) {
 		if (!ServerHudManager.isAdmin(admin) || target == null) return;
 		boolean rp = rp(admin);
 		String tName = target.getName().getString();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "칭호 관리 · " + tName, rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_TITLES, "칭호 관리 · " + tName, rp));
 
 		List<TitleService.TitleDef> all = titles.listAllTitles();
 		var ownedSet = titles.getOwnedTitles(target.getUUID()).stream().map(o -> o.def().key()).collect(java.util.stream.Collectors.toSet());
 		String equippedKey = titles.getEquippedTitle(target.getUUID()).map(TitleService.TitleDef::key).orElse(null);
 
-		for (int i = 0; i < Math.min(28, all.size()); i++) {
-			TitleService.TitleDef def = all.get(i);
+		int page = Math.max(0, Math.min(requestedPage, (all.size()-1)/28));
+		if(page>0)btn(gui,48,Items.ARROW,"이전 페이지",q->openAdminPlayerTitles(q, target,page-1));
+		if((page+1)*28<all.size())btn(gui,50,Items.ARROW,"다음 페이지",q->openAdminPlayerTitles(q, target,page+1));
+		for (int i = 0; i < Math.min(28, all.size()-page*28); i++) {
+			TitleService.TitleDef def = all.get(page*28+i);
 			int slot = (1 + i / 7) * 9 + (1 + i % 7);
 			boolean owned = ownedSet.contains(def.key());
 			boolean eq = def.key().equals(equippedKey);
@@ -1919,7 +1759,7 @@ public final class DalMarketScreens {
 					target.sendSystemMessage(Component.literal("★ 관리자로부터 칭호 [" + def.displayText() + "]을(를) 받았습니다!").withStyle(ChatFormatting.GOLD));
 				}
 				hud.syncRoleTeam(target);
-				openAdminPlayerTitles(p, target);
+				openAdminPlayerTitles(p, target, page);
 			});
 		}
 
@@ -1929,8 +1769,11 @@ public final class DalMarketScreens {
 	}
 
 	public void openMyTitles(ServerPlayer player) {
+		openMyTitles(player, 0);
+	}
+	private void openMyTitles(ServerPlayer player, int requestedPage) {
 		boolean rp = rp(player);
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "내 보유 칭호", rp))
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_TITLES, "내 보유 칭호", rp))
 			.withKey("my_titles");
 		List<TitleService.OwnedTitle> owned = titles.getOwnedTitles(player.getUUID());
 
@@ -1943,22 +1786,25 @@ public final class DalMarketScreens {
 			openMyTitles(p);
 		});
 
-		for (int i = 0; i < Math.min(28, owned.size()); i++) {
-			TitleService.OwnedTitle ot = owned.get(i);
+		int page = Math.max(0, Math.min(requestedPage, (owned.size()-1)/28));
+		if(page>0)btn(gui,48,Items.ARROW,"이전 페이지",q->openMyTitles(q,page-1));
+		if((page+1)*28<owned.size())btn(gui,50,Items.ARROW,"다음 페이지",q->openMyTitles(q,page+1));
+		for (int i = 0; i < Math.min(28, owned.size()-page*28); i++) {
+			TitleService.OwnedTitle ot = owned.get(page*28+i);
 			int slot = (1 + i / 7) * 9 + (1 + i % 7);
 			gui.setButton(slot, UiTheme.iconButton(ot.equipped() ? "icon_rank" : "icon_accept",
 				"[" + ot.def().displayText() + "]", ot.def().rgb(), List.of(
 					UiTheme.kvLine("상태", ot.equipped() ? "★ 장착 중" : "보유 중", ot.equipped() ? 0xFACC15 : 0x4ADE80),
-					UiTheme.line("▸ 클릭하여 장착", 0x5EEAD4)
+					UiTheme.line(AchievementService.TITLE_WARDEN_NEMESIS.equals(ot.def().key()) ? "워든 어둠 면역 · 워든 대상 피해 5배" : "▸ 클릭하여 장착", 0x5EEAD4)
 				), rp, Items.NAME_TAG), (p, b, in) -> {
 				var res = titles.equipTitle(p.getUUID(), ot.def().key());
 				hud.syncRoleTeam(p);
 				p.sendSystemMessage(Component.literal((res.success() ? "★ " : "✖ ") + res.message()).withStyle(ChatFormatting.GOLD));
-				openMyTitles(p);
+				openMyTitles(p, page);
 			});
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("뒤로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
 		gui.openOrRefresh(player);
 	}
@@ -1990,7 +1836,7 @@ public final class DalMarketScreens {
 		List<GuildService.ActiveBuff> activeBuffs = guilds.getActiveBuffs(g.id());
 		long cdMs = guilds.getBuffCooldownRemainingMs(g.id());
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_GUILD, "길드 금고 버프 · " + g.name(), rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.PANEL_BUFFS, "길드 금고 버프 · " + g.name(), rp));
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_vault", "길드 금고 잔액", 0xFACC15, List.of(
 			UiTheme.kvLine("보유 금고", EconomyService.formatMoney(g.vaultBalance()), 0x4ADE80),
@@ -2049,82 +1895,11 @@ public final class DalMarketScreens {
 	// 13. 루나의 일일 출석 & 일일 퀘스트 (Daily Hub)
 	// =========================================================================
 	public void openDailyHub(ServerPlayer player) {
-		boolean rp = rp(player);
-		QuestService.CheckInStatus ci = quests.getCheckInStatus(player.getUUID());
-		List<QuestService.DailyQuest> dailyQuests = quests.getTodayQuests(player.getUUID());
-		boolean allBonusClaimed = quests.isAllBonusClaimed(player.getUUID());
-		boolean allDone = dailyQuests.size() >= 3 && dailyQuests.stream().allMatch(QuestService.DailyQuest::isCompleted);
-
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "루나의 출석 & 일일 퀘스트", rp))
-			.withKey("daily_hub");
-
-		// Row 0: Header info
-		gui.setDisplay(0, UiTheme.iconButton("icon_wallet", "오늘의 출석 현황", 0xF472B6, List.of(
-			UiTheme.kvLine("연속 출석", ci.streak() + "일차", 0xFACC15),
-			UiTheme.kvLine("누적 출석", ci.totalDays() + "일", 0x5EEAD4),
-			UiTheme.line("매일 00:00 (KST) 초기화", 0x94A3B8)
-		), rp, Items.CLOCK));
-
-		gui.setButton(4, UiTheme.iconButton(ci.checkedInToday() ? "icon_accept" : "icon_rank",
-			ci.checkedInToday() ? "✔ 오늘 출석 완료!" : "★ 오늘 출석 체크하기!",
-			ci.checkedInToday() ? 0x4ADE80 : 0xFACC15, List.of(
-				UiTheme.kvLine("오늘 보상 (" + ci.nextDayIndex() + "일차)", EconomyService.formatMoney(ci.nextReward()), 0x4ADE80),
-				UiTheme.line("7일차 보너스: 무료 뽑기 티켓 1장 + [루나의 단골] 칭호!", 0xF472B6),
-				UiTheme.line(ci.checkedInToday() ? "내일 다시 방문해 주세요!" : "▸ 클릭하여 출석 보상 받기", ci.checkedInToday() ? 0x94A3B8 : 0x4ADE80)
-			), rp, ci.checkedInToday() ? Items.EMERALD : Items.NETHER_STAR), (p, b, i) -> {
-			var res = quests.checkIn(p.getUUID(), p.getName().getString());
-			p.sendSystemMessage(Component.literal((res.success() ? "★ [출석] " : "✖ ") + res.message())
-				.withStyle(res.success() ? ChatFormatting.GOLD : ChatFormatting.RED));
-			if (res.success()) {
-				UiTheme.playPrivateSound(p, SoundEvents.PLAYER_LEVELUP, 0.7f, 1.3f);
-				p.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, p.getX(), p.getY() + 1.0, p.getZ(), 24, 0.5, 0.7, 0.5, 0.15);
-				sidebar.refreshNow(p);
-			}
-			openDailyHub(p);
-		});
-
-		gui.setButton(8, UiTheme.iconButton("icon_auction", "달빛 뽑기 바로가기", 0xC084FC, List.of(
-			UiTheme.line("7일 출석 티켓이나 달빛으로 뽑기에 도전하세요!", 0xCBD5E1),
-			UiTheme.line("▸ 클릭하여 /뽑기 열기", 0xFACC15)
-		), rp, Items.AMETHYST_SHARD), (p, b, i) -> openGacha(p));
-
-		// Row 1 (slots 10..16): 7-Day Streak Track
-		for (int day = 1; day <= 7; day++) {
-			int slot = 9 + day; // 10..16
-			boolean claimed = ci.checkedInToday() ? (day <= ci.streak()) : (day < ci.nextDayIndex());
-			boolean isToday = !ci.checkedInToday() && (day == ci.nextDayIndex());
-			List<Component> lore = new ArrayList<>();
-			lore.add(UiTheme.kvLine("보상", EconomyService.formatMoney(QuestService.STREAK_REWARDS[day - 1]), 0x4ADE80));
-			if (day == 7) {
-				lore.add(UiTheme.line("+ 무료 뽑기 티켓 1장", 0xC084FC));
-				lore.add(UiTheme.line("+ 칭호 [루나의 단골]", 0xF472B6));
-			}
-			lore.add(UiTheme.line(claimed ? "✔ 수령 완료" : (isToday ? "★ 오늘 수령 가능!" : "잠김"),
-				claimed ? 0x4ADE80 : (isToday ? 0xFACC15 : 0x64748B)));
-
-			ItemStack icon = UiTheme.itemCard(
-				new ItemStack(claimed ? Items.EMERALD : (isToday ? Items.GOLD_INGOT : (day == 7 ? Items.NETHER_STAR : Items.PAPER))),
-				day + "일차 출석",
-				claimed ? 0x4ADE80 : (isToday ? 0xFACC15 : 0xCBD5E1),
-				lore
-			);
-			if (isToday) {
-				gui.setButton(slot, icon, (p, b, in) -> {
-					var res = quests.checkIn(p.getUUID(), p.getName().getString());
-					p.sendSystemMessage(Component.literal((res.success() ? "★ [출석] " : "✖ ") + res.message())
-						.withStyle(res.success() ? ChatFormatting.GOLD : ChatFormatting.RED));
-					if (res.success()) {
-						UiTheme.playPrivateSound(p, SoundEvents.PLAYER_LEVELUP, 0.7f, 1.3f);
-						p.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, p.getX(), p.getY() + 1.0, p.getZ(), 24, 0.5, 0.7, 0.5, 0.15);
-						sidebar.refreshNow(p);
-					}
-					openDailyHub(p);
-				});
-			} else {
-				gui.setDisplay(slot, icon);
-			}
-		}
-
+        List<QuestService.DailyQuest> dailyQuests = quests.getTodayQuests(player.getUUID());
+        boolean allBonusClaimed = quests.isAllBonusClaimed(player.getUUID());
+        boolean allDone = dailyQuests.size() >= 3 && dailyQuests.stream().allMatch(QuestService.DailyQuest::isCompleted);
+        boolean rp = rp(player);
+        InteractiveGui gui = panel(player,UiTheme.PANEL_QUESTS,"일일 퀘스트").withKey("daily_hub");
 		// Row 3 (slots 28, 30, 32): 3 Daily Quests + Slot 34: All-Complete Bonus
 		int[] qSlots = {28, 30, 32};
 		for (int i = 0; i < Math.min(3, dailyQuests.size()); i++) {
@@ -2158,7 +1933,7 @@ public final class DalMarketScreens {
 
 		// Slot 34: All-3-Complete Bonus
 		List<Component> bonusLore = List.of(
-			UiTheme.line("오늘의 일일 퀘스트 3개를 모두 완료하면 지급!", 0xCBD5E1),
+			UiTheme.line("퀘스트 3개 완료 후 수령 시 천사의 심장 0.3%", 0xCBD5E1),
 			UiTheme.kvLine("올클리어 보너스", EconomyService.formatMoney(QuestService.ALL_COMPLETE_BONUS), 0xFACC15),
 			UiTheme.line(allBonusClaimed ? "✔ 오늘 보너스 수령 완료" : (allDone ? "▸ 클릭하여 보너스 수령!" : "3개 모두 완료 필요"),
 				allBonusClaimed ? 0x64748B : (allDone ? 0x4ADE80 : 0x94A3B8))
@@ -2173,6 +1948,7 @@ public final class DalMarketScreens {
 			p.sendSystemMessage(Component.literal((res.success() ? "★ [올클리어] " : "✖ ") + res.message())
 				.withStyle(res.success() ? ChatFormatting.GOLD : ChatFormatting.RED));
 			if (res.success()) {
+				AngelHeartService.tryDropToMail(p, auction, AngelHeartService.DAILY_ALL_QUEST_DROP_CHANCE, "일일 퀘스트 올클리어");
 				UiTheme.playPrivateSound(p, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.7f, 1.1f);
 				p.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, p.getX(), p.getY() + 1.0, p.getZ(), 28, 0.6, 0.7, 0.6, 0.15);
 				sidebar.refreshNow(p);
@@ -2180,7 +1956,7 @@ public final class DalMarketScreens {
 			openDailyHub(p);
 		});
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("마이홈으로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
 		gui.openOrRefresh(player);
 	}
@@ -2209,19 +1985,19 @@ public final class DalMarketScreens {
 		List<GachaService.HistoryEntry> hist = gacha.getRecentHistory(player.getUUID(), 7);
 
 		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_GACHA, "달빛 뽑기 · 천장 " + st.pityCount() + "/" + GachaService.PITY_HARD, rp))
-			.withKey("gacha");
+			.withKey("gacha_" + st.pityCount());
 
 		// Row 1 (slots 12, 13, 14): 확률표 / 픽업 배너 & 최근 기록 / 천장 현황 & 잔액
 		gui.setDisplay(12, UiTheme.iconButton("icon_settings", "확률표 & 보상 안내", 0xF472B6, List.of(
-			UiTheme.line("■ 일반 (55%): 500달빛, 철x16, 금x8, 경험치병x8, 황금사과x2", 0xCBD5E1),
+			UiTheme.line("■ 일반 (57.2%): 500달빛, 철x16, 금x8, 경험치병x8, 황금사과x2", 0xCBD5E1),
 			UiTheme.line("■ 희귀 (30%): 2,000달빛, 다이아x4, 에메랄드x16, 엔더진주x8", 0x60A5FA),
 			UiTheme.line("■ 영웅 (12%): 5,000달빛, 다이아x12, 토템, 셜커x2, [별빛수집가]", 0xC084FC),
-			UiTheme.line("■ 전설 SSR (3%): 15,000달빛, 네더라이트x2, 네더의별, [달빛의 축복]", 0xFACC15)
+			UiTheme.line("■ 전설 SSR (0.8%): 15,000달빛, 네더라이트x2, 네더의별, 마법 황금사과 x2, [달빛의 축복], 천사의 심장", 0xFACC15)
 		), rp, Items.BOOK));
 
 		List<Component> bannerLore = new ArrayList<>();
 		bannerLore.add(UiTheme.line("한정 칭호: [별빛수집가] (영웅) · [달빛의 축복] (SSR)", 0xC084FC));
-		bannerLore.add(UiTheme.line("40회 뽑기마다 전설 SSR 100% 확정 지급!", 0xFDE68A));
+		bannerLore.add(UiTheme.line("90회 뽑기 이내 전설 SSR 100% 확정 지급!", 0xFDE68A));
 		if (!hist.isEmpty()) {
 			bannerLore.add(UiTheme.line("── 최근 뽑기 기록 ──", 0x94A3B8));
 			for (GachaService.HistoryEntry h : hist) {
@@ -2245,7 +2021,7 @@ public final class DalMarketScreens {
 			0x67E8F9, List.of(
 				UiTheme.kvLine("비용", EconomyService.formatMoney(GachaService.SINGLE_COST), 0xFACC15),
 				UiTheme.line("▸ 클릭하여 달빛으로 1회 뽑기", 0x4ADE80)
-			)), (p, b, i) -> executeGachaPull(p, 1, false, true));
+			)), (p, b, i) -> confirmGacha(p, 1, false));
 
 		gui.setButton(31, UiTheme.iconButton(
 			"icon_mail",
@@ -2259,19 +2035,19 @@ public final class DalMarketScreens {
 					.withStyle(ChatFormatting.YELLOW));
 				return;
 			}
-			executeGachaPull(p, 1, true, true);
+			confirmGacha(p, 1, true);
 		});
 
 		gui.setButton(33, UiTheme.itemCard(
 			new ItemStack(Items.NETHER_STAR),
 			"★ 5회 연속 뽑기 (" + EconomyService.formatMoney(GachaService.MULTI_COST) + ")",
 			0xC084FC, List.of(
-				UiTheme.kvLine("할인가", EconomyService.formatMoney(GachaService.MULTI_COST) + " (500달빛 절약!)", 0x4ADE80),
+				UiTheme.kvLine("할인가", EconomyService.formatMoney(GachaService.MULTI_COST) + " (10,000달빛 절약!)", 0x4ADE80),
 				UiTheme.line("▸ 클릭하여 5회 연속 뽑기", 0xFACC15)
-			)), (p, b, i) -> executeGachaPull(p, 5, false, true));
+			)), (p, b, i) -> confirmGacha(p, 5, false));
 
 		// Row 5 Footer: Wide Menu (45..46), Safe Mailbox (49), Wide Close (52..53)
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("상점으로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openShopMenu(p));
 		gui.setButton(49, UiTheme.iconButton("icon_mail", "안전 우편함 (" + mailCount + ")", mailCount > 0 ? 0x4ADE80 : 0xCBD5E1, List.of(
 			UiTheme.line("인벤토리가 가득 찬 경우 보상이 우편함에 안전 보관됩니다.", 0xCBD5E1),
 			UiTheme.line("▸ 클릭하여 우편함 열기", 0xFACC15)
@@ -2280,6 +2056,16 @@ public final class DalMarketScreens {
 		gui.openOrRefresh(player);
 	}
 
+    private void confirmGacha(ServerPlayer p,int count,boolean ticket) {
+        InteractiveGui gui=panel(p,UiTheme.PANEL_DRAW,"뽑기 확인");
+        long cost=count==5?GachaService.MULTI_COST:GachaService.SINGLE_COST;
+        gui.setDisplay(13,named(Items.NETHER_STAR,count+"회 뽑기",0xF6D986,List.of(UiTheme.kvLine("비용",ticket?"무료 티켓 1장":EconomyService.formatMoney(cost),0xF6D986))));
+        card(gui,3,2,4,6,Items.EMERALD,"뽑기 확정",q->{
+            if(ticket && gacha.getStats(q.getUUID()).freeTickets()<=0){msg(q,"무료 티켓이 없습니다.",false);openGacha(q);return;}
+            executeGachaPull(q,count,ticket,true);
+        });
+        back(gui,this::openGacha);gui.open(p);
+    }
 	public void executeGachaPull(ServerPlayer player, int count, boolean reopenGui) {
 		executeGachaPull(player, count, true, reopenGui);
 	}
@@ -2356,37 +2142,19 @@ public final class DalMarketScreens {
 	// 15. 현상금 게시판 (Bounty Board)
 	// =========================================================================
 	public void openBountyBoard(ServerPlayer player) {
-		boolean rp = rp(player);
-		List<BountyService.BountyEntry> top = bounties.getTopBounties(28);
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "현상금 수배 게시판", rp));
-
-		gui.setDisplay(0, UiTheme.iconButton("icon_summon", "현상금 시스템 안내", 0xFB7185, List.of(
-			UiTheme.line("수배 대상을 PvP로 처치하면 현상금을 전액 획득합니다!", 0xCBD5E1),
-			UiTheme.line("• 최소 현상금: " + EconomyService.formatMoney(BountyService.MIN_BOUNTY) + " (수수료 5% 별도)", 0xFACC15),
-			UiTheme.line("• 팀원 / 같은 길드원 / 친구 처치는 수령 불가", 0x94A3B8)
-		), rp, Items.DIAMOND_SWORD));
-
-		gui.setDisplay(4, UiTheme.iconButton("icon_rank", "등록된 수배자: " + top.size() + "명", 0xFACC15, List.of(
-			UiTheme.line("등록 명령어: /현상금 <플레이어> <금액>", 0x4ADE80)
-		), rp, Items.PAPER));
-
-		MinecraftServer server = player.level().getServer();
-		for (int i = 0; i < Math.min(28, top.size()); i++) {
-			BountyService.BountyEntry e = top.get(i);
-			int slot = (1 + i / 7) * 9 + (1 + i % 7);
-			boolean online = server != null && server.getPlayerList().getPlayer(e.targetUuid()) != null;
-			gui.setDisplay(slot, UiTheme.itemCard(
-				new ItemStack(online ? Items.PLAYER_HEAD : Items.SKELETON_SKULL),
-				"#" + (i + 1) + " " + e.targetName(),
-				online ? 0xFB7185 : 0x94A3B8, List.of(
-					UiTheme.kvLine("누적 현상금", EconomyService.formatMoney(e.totalAmount()), 0xFACC15),
-					UiTheme.kvLine("접속 상태", online ? "● 온라인" : "○ 오프라인", online ? 0x4ADE80 : 0x64748B)
-				)));
+		InteractiveGui gui=panel(player,UiTheme.PANEL_BOUNTIES,"현상수배");
+		List<BountyService.BountyEntry> top=bounties.getTopBounties(28);
+		for(int i=0;i<top.size();i++){var e=top.get(i);String guild=guilds.getGuildByPlayer(e.targetUuid()).map(x->x.name()).orElse("미가입");List<Component> lore=new ArrayList<>();lore.add(UiTheme.kvLine("길드",guild,0xA9C9FF));lore.add(UiTheme.kvLine("현상금",EconomyService.formatMoney(e.totalAmount()),0xF6D986));for(var c:bounties.getContributions(e.targetUuid()).stream().limit(8).toList())lore.add(UiTheme.line(c.issuerName()+" ["+c.guildName()+"] · "+EconomyService.formatMoney(c.amount()),0xCBD5E1));
+			gui.setButton((1+i/7)*9+1+i%7,head(e.targetUuid(),e.targetName(),0xFCA5A5,lore),(p,b,in)->placeBountyPrompt(p,e.targetUuid(),e.targetName()));
 		}
+		if(top.isEmpty())gui.setDisplay(22,named(Items.PAPER,"수배 대상이 없습니다",0xCBD5E1,List.of()));
+		btn(gui,0,Items.ARROW,"길드 메뉴",this::openGuildMenu);
+		btn(gui,8,Items.DIAMOND_SWORD,"현상금 등록",q->{if(guilds.getGuildByPlayer(q.getUUID()).isEmpty()){msg(q,"길드 가입자만 등록할 수 있습니다.",false);return;}choosePlayer(q,"수배할 플레이어",(a,b)->placeBountyPrompt(a,b.getUUID(),b.getName().getString()),this::openBountyBoard);});gui.open(player);
+	}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
-		gui.open(player);
+	private void placeBountyPrompt(ServerPlayer p,UUID target,String name){
+		if(guilds.getGuildByPlayer(p.getUUID()).isEmpty()){msg(p,"길드 가입자만 등록할 수 있습니다.",false);return;}
+		inputNumber(p,name+" 현상금",BountyService.MIN_BOUNTY,BountyService.MAX_TOTAL_BOUNTY,(q,n)->{var r=bounties.placeBounty(q.getUUID(),q.getName().getString(),target,name,n);msg(q,r.message(),r.success());sidebar.refreshNow(q);openBountyBoard(q);},this::openBountyBoard);
 	}
 
 	// =========================================================================
@@ -2458,3 +2226,4 @@ public final class DalMarketScreens {
 		}
 	}
 }
+

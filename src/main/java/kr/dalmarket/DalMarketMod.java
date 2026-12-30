@@ -52,6 +52,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
@@ -102,9 +103,10 @@ public class DalMarketMod implements ModInitializer {
 	private AngelHeartService angelHearts;
 	private AdminWebServer webAdmin;
 	private DalMarketScreens screens;
+	private kr.dalmarket.ui.LunaExtras extras;
 
 	private final Map<UUID, Long> joinAnnounceCooldowns = new ConcurrentHashMap<>();
-	private record DelayedJoinBanner(int triggerTick, Component banner) {}
+	private record DelayedJoinBanner(int triggerTick, UUID uuid, String titleKey, Component banner) {}
 	private final java.util.List<DelayedJoinBanner> pendingJoinBanners = new java.util.concurrent.CopyOnWriteArrayList<>();
 	private int schedulerTicks = 0;
 
@@ -150,8 +152,10 @@ public class DalMarketMod implements ModInitializer {
 				economy, market, auction, guilds, teams, friends, titles, settings, combat, teleport,
 				hud, chat, bounties, quests, gacha, sidebar, skills, achievements, permLevels
 			);
+			this.extras = new kr.dalmarket.ui.LunaExtras(db,auction);
+			this.screens.connectFeatures(vaults,trades,extras);
 		} catch (Exception e) {
-			throw new RuntimeException("Failed to initialize DalMarket 5.0 SQLite core", e);
+			throw new RuntimeException("Failed to initialize DalMarket 6.0.2 SQLite core", e);
 		}
 
 		// 1. Register commands
@@ -169,7 +173,7 @@ public class DalMarketMod implements ModInitializer {
 			quests.pruneOldQuests(7);
 			guilds.pruneExpiredBuffs();
 			webAdmin.start(server);
-			LOGGER.info("DalMarket (달빛상회) 5.0 ready on Minecraft 26.3!");
+			LOGGER.info("DalMarket (달빛상회) 6.0.2 ready on Minecraft 26.3!");
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			// Safe shutdown order: cancel trades -> flush open vaults -> stop web admin -> close SQLite DB
@@ -216,10 +220,8 @@ public class DalMarketMod implements ModInitializer {
 			sidebar.refreshNow(p);
 
 			// Flashy title join announcement (60s anti-spam cooldown)
-			bounties.getExclusiveFameTitle(p.getUUID())
-				.or(() -> titles.getEquippedTitle(p.getUUID()))
+			titles.getJoinAnnouncementTitle(p.getUUID())
 				.ifPresent(titleDef -> {
-					if (!titleDef.joinAnnounce()) return;
 					long now = System.currentTimeMillis();
 					Long cd = joinAnnounceCooldowns.get(p.getUUID());
 					if (cd != null && cd > now) return;
@@ -231,7 +233,7 @@ public class DalMarketMod implements ModInitializer {
 						.append(Component.literal(" " + p.getName().getString()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
 						.append(Component.literal("님이 서버에 입장하셨습니다!").withStyle(ChatFormatting.YELLOW));
 					// Delay 20 ticks (1s) so the joining player is fully registered & loaded and sees their own arrival banner too!
-					pendingJoinBanners.add(new DelayedJoinBanner(schedulerTicks + 20, banner));
+					pendingJoinBanners.add(new DelayedJoinBanner(schedulerTicks + 20, p.getUUID(), titleDef.key(), banner));
 				});
 
 			// Notify online friends
@@ -244,6 +246,7 @@ public class DalMarketMod implements ModInitializer {
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			ServerPlayer p = handler.getPlayer();
+			pendingJoinBanners.removeIf(b -> b.uuid().equals(p.getUUID()));
 			// Safe disconnect order: trades.cancelForPlayer -> vaults.flushAndClose -> combat-log dropAll/kill -> afkWelcome.onPlayerQuit
 			trades.cancelForPlayer(p, p.getName().getString() + "님이 접속을 종료했습니다.");
 			vaults.flushAndClose(p);
@@ -277,8 +280,13 @@ public class DalMarketMod implements ModInitializer {
 			angelHearts.applyBonusHealth(newPlayer);
 		});
 		LootTableEvents.MODIFY.register((key, tableBuilder, source, registries) -> {
-			if (source.isBuiltin() && BuiltInLootTables.DESERT_PYRAMID.equals(key)) {
+			if (!source.isBuiltin()) return;
+			if (BuiltInLootTables.DESERT_PYRAMID.equals(key)) {
 				tableBuilder.withPool(AngelHeartService.createDesertPyramidLootPool());
+			} else if (BuiltInLootTables.ANCIENT_CITY.equals(key)) {
+				tableBuilder.withPool(AngelHeartService.createChestLootPool(AngelHeartService.ANCIENT_CITY_CHEST_CHANCE));
+			} else if (BuiltInLootTables.END_CITY_TREASURE.equals(key)) {
+				tableBuilder.withPool(AngelHeartService.createChestLootPool(AngelHeartService.END_CITY_CHEST_CHANCE));
 			}
 		});
 
@@ -308,6 +316,9 @@ public class DalMarketMod implements ModInitializer {
 			return true;
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
+			if (entity instanceof Warden warden && damageTaken > 0.0f) {
+				achievements.recordWardenDamage(warden, source);
+			}
 			Entity attacker = source.getEntity();
 			if (attacker instanceof ServerPlayer sp) {
 				if (entity instanceof ServerPlayer victim && teams.areTeammates(sp.getUUID(), victim.getUUID())) {
@@ -349,6 +360,7 @@ public class DalMarketMod implements ModInitializer {
 					MinecraftServer server = victim.level().getServer();
 					ServerPlayer killerSp = server == null ? null : server.getPlayerList().getPlayer(killerUuid);
 					if (pvp.validPvp()) {
+						extras.recordPvp(killerUuid,killerName,victim.getUUID(),victim.getName().getString(),pvp.fameGained(),pvp.fameLost());
 						if (killerSp != null) {
 							killerSp.sendSystemMessage(Component.literal("⚔ [PvP 승리] 명성 +" + String.format("%,d", pvp.fameGained())
 								+ " (현재 명성: " + String.format("%,d", pvp.killerNewFame()) + ")").withStyle(ChatFormatting.GOLD));
@@ -390,13 +402,25 @@ public class DalMarketMod implements ModInitializer {
 			} else if (source.getEntity() instanceof ServerPlayer killer) {
 				achievements.checkWardenBarehand(killer, entity, source);
 				achievements.recordWitherKill(killer, entity);
-				if (entity instanceof Enemy && !killer.isCreative() && !killer.isSpectator()) {
-					screens.celebrateQuestComplete(killer, quests.recordProgress(killer.getUUID(), QuestService.QuestType.KILL_HOSTILE, 1));
-					skills.onHostileKilled(killer);
-					int xp = (entity instanceof Warden || entity instanceof WitherBoss || entity instanceof EnderDragon) ? 200 : 12;
-					permLevels.addXp(killer, xp, "mob");
-					achievements.checkPermLevel300(killer, permLevels.getLevel(killer.getUUID()));
+				if (!killer.isCreative() && !killer.isSpectator()) {
+					if (entity instanceof Warden) {
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.WARDEN_KILL_DROP_CHANCE, "워든 처치");
+					} else if (entity instanceof WitherBoss) {
+						achievements.tryGrantWardenNemesisOnWitherKill(killer);
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.WITHER_KILL_DROP_CHANCE, "위더 처치");
+					} else if (entity instanceof EnderDragon) {
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.DRAGON_KILL_DROP_CHANCE, "엔더 드래곤 처치");
+					}
+					if (entity instanceof Enemy) {
+						screens.celebrateQuestComplete(killer, quests.recordProgress(killer.getUUID(), QuestService.QuestType.KILL_HOSTILE, 1));
+						skills.onHostileKilled(killer);
+						int xp = (entity instanceof Warden || entity instanceof WitherBoss || entity instanceof EnderDragon) ? 200 : 12;
+						permLevels.addXp(killer, xp, "mob");
+						achievements.checkPermLevel300(killer, permLevels.getLevel(killer.getUUID()));
+					}
 				}
+			} else if (entity instanceof Warden warden) {
+				achievements.clearWardenFight(warden.getUUID());
 			}
 		});
 
@@ -456,9 +480,18 @@ public class DalMarketMod implements ModInitializer {
 				for (DelayedJoinBanner djb : pendingJoinBanners) {
 					if (schedulerTicks >= djb.triggerTick()) {
 						pendingJoinBanners.remove(djb);
+						if (server.getPlayerList().getPlayer(djb.uuid()) == null ||
+							titles.getJoinAnnouncementTitle(djb.uuid()).filter(t -> t.key().equals(djb.titleKey())).isEmpty()) continue;
 						for (ServerPlayer online : server.getPlayerList().getPlayers()) {
 							online.sendSystemMessage(djb.banner());
 						}
+					}
+				}
+			}
+			if (schedulerTicks % 20 == 0) { // Clear lingering Darkness if player equipped [워든 대항마]
+				for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+					if (sp.hasEffect(MobEffects.DARKNESS) && achievements.hasWardenNemesisEquipped(sp.getUUID())) {
+						sp.removeEffect(MobEffects.DARKNESS);
 					}
 				}
 			}
@@ -478,6 +511,7 @@ public class DalMarketMod implements ModInitializer {
 			}
 		});
 
-		LOGGER.info("DalMarket (달빛상회) 5.0 initialized.");
+		LOGGER.info("DalMarket (달빛상회) 6.0.2 initialized.");
 	}
 }
+

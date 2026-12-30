@@ -35,6 +35,7 @@ public final class ItemCodecHelper {
 			} catch (Exception ignored) {
 			}
 		}
+		if ("dalmarket:angel_heart".equals(fallbackItemId)) return kr.dalmarket.gameplay.AngelHeartService.createAngelHeart(fallbackCount);
 		Item item = resolveItem(fallbackItemId);
 		return new ItemStack(item, Math.max(1, fallbackCount));
 	}
@@ -50,3 +51,4 @@ public final class ItemCodecHelper {
 		return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
 	}
 }
+

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DalMarket 5.0 (달빛상회) 4x Retina HD Subculture / Anime RPG Resource Pack Builder
+DalMarket 6.0.2 (달빛상회) 4x Retina HD Subculture / Anime RPG Resource Pack Builder
 Target: Minecraft 26.3 (Resource Pack Format 97 / [97, 0]..[97, 1])
 
 256x222 Extended Canvas (4x Retina HD: 1024x888, 3-row popup: 1024x672):
@@ -27,7 +27,7 @@ AI_DIR = ROOT / "resourcepack" / "ai_assets"
 RP_DIR = ROOT / "resourcepack" / "src"
 OUT_ZIP = ROOT / "resourcepack" / "DalMarket-ResourcePack-26.3.zip"
 PREVIEW_DIR = ROOT / "resourcepack" / "previews"
-ARTIFACT_PREVIEW_DIR = BRAIN_DIR / "ui_previews"
+ARTIFACT_PREVIEW_DIR = ROOT / "resourcepack" / "review_previews"
 
 SCALE = 4          # 4x Retina HD
 SIDE_W = 80        # 80px left extension for anime mascot standing panel (320px HD)
@@ -49,6 +49,8 @@ def load_font(size: int, bold: bool = True):
     for c in candidates:
         if os.path.exists(c):
             return ImageFont.truetype(c, size)
+    for c in ["/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"]:
+        if os.path.exists(c): return ImageFont.truetype(c,size)
     return ImageFont.load_default()
 
 
@@ -475,7 +477,11 @@ def draw_wide_button(img: Image.Image, r0: int, c0: int, r1: int, c1: int,
     img.alpha_composite(layer)
 
     d_text = ImageDraw.Draw(img)
-    if hero:
+    if icon is None:
+        f_title = load_font(min(29, max(17, (bw-22)//max(len(title),1))), bold=True)
+        d_text.text((x0 + bw // 2, y0 + bh // 2), title, anchor="mm", font=f_title, fill=(255,252,255,255))
+    elif hero:
+        y0 += max(0, (bh - (128 if subtitle else 112)) // 2)
         ic_sz = 68
         ic = icon.resize((ic_sz, ic_sz), Image.Resampling.LANCZOS)
         img.alpha_composite(ic, (x0 + (bw - ic_sz) // 2, y0 + 10))
@@ -519,26 +525,15 @@ def draw_tab_pill(img: Image.Image, r: int, c: int, label: str, accent=(248, 198
 # 9 Subculture / Anime RPG HD Screens
 # ---------------------------------------------------------------------------
 def build_anime_hub(mascot, icons):
-    img = create_anime_base_container(mascot, 6, accent_rgb=(244, 168, 212),
-                                      dialogue="어서 오세요! 달빛상회에 오신 걸 환영해요 ★", seed=1)
-    draw_wide_button(img, 0, 0, 0, 2, icons["icon_wallet"], "내 지갑 · 순위", "잔액 & 부자 TOP", accent=(253, 224, 148), fill_rgb=(54, 42, 74))
-    draw_wide_button(img, 0, 3, 0, 5, icons["icon_rank"], "손 아이템 판매", "시세 즉시 매각", accent=(110, 231, 183), fill_rgb=(32, 54, 68))
-    draw_wide_button(img, 0, 6, 0, 8, icons["icon_mail"], "안전 우편함", "구매 · 낙찰 수령", accent=(125, 211, 252), fill_rgb=(34, 46, 82))
-
-    draw_wide_button(img, 1, 0, 2, 2, icons["icon_shop"], "변동시세 상점", "실시간 수요·공급 거래", accent=(253, 216, 146), fill_rgb=(52, 40, 78), hero=True)
-    draw_wide_button(img, 1, 3, 2, 5, icons["icon_auction"], "경매장 · 유저상점", "유저 간 자유 거래소", accent=(216, 180, 254), fill_rgb=(50, 36, 84), hero=True)
-    draw_wide_button(img, 1, 6, 2, 8, icons["icon_guild"], "길드 관리", "금고 · 레벨 · 기사소환", accent=(147, 197, 253), fill_rgb=(36, 44, 86), hero=True)
-
-    draw_wide_button(img, 3, 0, 3, 2, icons["icon_team"], "팀 (파티)", "8인 좌표 공유", accent=(103, 232, 249), fill_rgb=(32, 50, 80))
-    draw_wide_button(img, 3, 3, 3, 5, icons["icon_friend"], "친구 관리", "요청 · 즉시 TPA", accent=(249, 168, 212), fill_rgb=(66, 36, 68))
-    draw_wide_button(img, 3, 6, 3, 8, icons["icon_tpa"], "홈 & TPA", "빠른 텔레포트", accent=(196, 181, 253), fill_rgb=(46, 36, 82))
-
-    draw_wide_button(img, 4, 0, 4, 2, icons["icon_back"], "사망지 복귀", "/back 즉시 이동", accent=(216, 180, 254), fill_rgb=(48, 36, 80))
-    draw_wide_button(img, 4, 3, 4, 5, icons["icon_chat_all"], "채팅 채널", "전체 · 길드 · 팀", accent=(147, 197, 253), fill_rgb=(34, 46, 80))
-    draw_wide_button(img, 4, 6, 4, 8, icons["icon_settings"], "개인 HUD 설정", "HP바 · 테마 토글", accent=(226, 210, 248), fill_rgb=(42, 38, 74))
-
-    draw_wide_button(img, 5, 0, 5, 5, icons["icon_chat_team"], "채팅창 원클릭 채널 바 띄우기", "클릭만으로 전체·길드·팀 전환 ♪", accent=(244, 168, 212), fill_rgb=(46, 34, 74))
-    draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
+    img = create_anime_base_container(mascot, 6, accent_rgb=(158,190,239),dialogue="아이콘에 마우스를 올려 자세한 내용을 확인하세요.",seed=1)
+    cards=[
+      (0,0,1,4,"icon_rank","랭킹"),(2,0,3,4,"icon_shop","상점"),
+      (0,5,2,8,"icon_guild","길드"),(3,5,4,8,"icon_home","마이홈"),
+      (5,0,5,2,"icon_mail","우편"),(5,3,5,5,"icon_rank","출석"),(5,6,5,8,"icon_settings","설정")]
+    for r0,c0,r1,c1,ico,title in cards:
+        draw_wide_button(img,r0,c0,r1,c1,icons[ico],title,accent=(158,190,239),fill_rgb=(30,43,67),hero=r1>r0)
+    for c0,c1,label in [(0,1,"길드"),(2,2,"전체"),(3,4,"팀")]:
+        draw_wide_button(img,4,c0,4,c1,None,label,accent=(167,193,228),fill_rgb=(35,48,70))
     return img
 
 
@@ -559,7 +554,7 @@ def build_anime_shop(mascot, icons):
         for c in range(1, 8):
             draw_item_slot(img, ox + (7 + c * 18) * SCALE, (17 + r * 18) * SCALE)
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_item_slot(img, ox + (7 + 3 * 18) * SCALE, (17 + 5 * 18) * SCALE)
     draw_item_slot(img, ox + (7 + 4 * 18) * SCALE, (17 + 5 * 18) * SCALE, accent=(253, 224, 148))
     draw_item_slot(img, ox + (7 + 5 * 18) * SCALE, (17 + 5 * 18) * SCALE)
@@ -586,7 +581,7 @@ def build_anime_market(mascot, icons):
         for c in range(1, 8):
             draw_item_slot(img, ox + (7 + c * 18) * SCALE, (17 + r * 18) * SCALE)
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_item_slot(img, ox + (7 + 3 * 18) * SCALE, (17 + 5 * 18) * SCALE)
     draw_item_slot(img, ox + (7 + 5 * 18) * SCALE, (17 + 5 * 18) * SCALE)
     draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
@@ -596,11 +591,8 @@ def build_anime_market(mascot, icons):
 def build_anime_guild(mascot, icons):
     img = create_anime_base_container(mascot, 6, accent_rgb=(147, 197, 253),
                                       dialogue="길드원들과 함께 성장해요 ★", seed=4)
-    draw_tab_pill(img, 0, 0, "길드정보", accent=(253, 216, 146))
-    draw_tab_pill(img, 0, 2, "레벨", accent=(253, 216, 146))
-    draw_tab_pill(img, 0, 4, "금고", accent=(253, 216, 146))
-    draw_tab_pill(img, 0, 6, "기사소환", accent=(125, 211, 252))
-    draw_tab_pill(img, 0, 8, "길드채팅", accent=(248, 198, 224))
+    for col in (0,2,3,4,6,8):
+        draw_item_slot(img,(SIDE_W+7+18*col)*SCALE,17*SCALE)
 
     x0, y0, x1, y1 = slot_rect(1, 1, 3, 7, pad=-6)
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
@@ -615,9 +607,8 @@ def build_anime_guild(mascot, icons):
     draw_wide_button(img, 4, 3, 4, 5, icons["icon_vault"], "금고 -1,000", "길드장 출금", accent=(253, 216, 146), fill_rgb=(54, 42, 70))
     draw_wide_button(img, 4, 6, 4, 8, icons["icon_summon"], "소환 요청창", "기사 수락/거절", accent=(125, 211, 252), fill_rgb=(34, 46, 82))
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
-    draw_wide_button(img, 5, 3, 5, 5, icons["icon_chat_guild"], "길드 채팅 ON", accent=(253, 216, 146), fill_rgb=(52, 40, 72))
-    draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
+    for c0,c1,label in [(0,1,"뒤로"),(2,3,"초대"),(4,5,"관리"),(6,8,"금고")]:
+        draw_wide_button(img,5,c0,5,c1,None,label,accent=(158,190,239),fill_rgb=(30,43,67))
     return img
 
 
@@ -637,7 +628,7 @@ def build_anime_team(mascot, icons):
         for c in [1, 3, 5, 7]:
             draw_item_slot(img, ox + (7 + c * 18) * SCALE, (17 + r * 18) * SCALE, accent=(103, 232, 249))
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_wide_button(img, 5, 3, 5, 5, icons["icon_decline"], "팀 탈퇴하기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
     draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
     return img
@@ -660,7 +651,7 @@ def build_anime_teleport(mascot, icons):
             for c in range(c0, c1 + 1):
                 draw_item_slot(img, ox + (7 + c * 18) * SCALE, (17 + r * 18) * SCALE)
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
     return img
 
@@ -681,31 +672,11 @@ def build_anime_confirm(mascot, icons):
     return img
 
 
-def build_anime_settings(mascot, icons):
-    img = create_anime_base_container(mascot, 6, accent_rgb=(244, 168, 212),
-                                      dialogue="원하는 대로 편하게 설정해 보세요 ♪", seed=8)
-    draw_wide_button(img, 1, 0, 1, 2, icons["icon_chat_all"], "전체 채팅", "모든 유저와 대화", accent=(226, 210, 248), fill_rgb=(42, 38, 76))
-    draw_wide_button(img, 1, 3, 1, 5, icons["icon_chat_guild"], "길드 채팅", "길드원 전용 채널", accent=(253, 216, 146), fill_rgb=(54, 42, 72))
-    draw_wide_button(img, 1, 6, 1, 8, icons["icon_chat_team"], "팀 채팅", "파티원 전용 채널", accent=(103, 232, 249), fill_rgb=(32, 50, 80))
-
-    for (c0, c1, title, sub, acc) in [
-        (0, 2, "공격 대상 HP바", "타격 시 상단 표시", (249, 168, 212)),
-        (3, 5, "HD 리소스팩 UI", "서브컬처 UI 테마", (253, 216, 146)),
-        (6, 8, "거래소 알림", "판매 · 낙찰 알림", (110, 231, 183)),
-    ]:
-        x0, y0, x1, y1 = slot_rect(2, c0, 3, c1, pad=6)
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        d.rounded_rectangle([x0, y0, x1, y1], radius=15, fill=(38, 32, 72, 215), outline=(*acc, 185), width=2)
-        f1, f2 = load_font(18, bold=True), load_font(13, bold=False)
-        b1, b2 = d.textbbox((0, 0), title, font=f1), d.textbbox((0, 0), sub, font=f2)
-        d.text((x0 + (x1 - x0 - (b1[2] - b1[0])) // 2, y0 + 14), title, font=f1, fill=(255, 252, 255, 255))
-        d.text((x0 + (x1 - x0 - (b2[2] - b2[0])) // 2, y0 + 40), sub, font=f2, fill=(216, 204, 240, 240))
-        img.alpha_composite(layer)
-
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
-    draw_wide_button(img, 5, 2, 5, 6, icons["icon_chat_all"], "채팅창 원클릭 전환 바 출력", accent=(248, 198, 224), fill_rgb=(50, 36, 76))
-    draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
+def build_anime_settings(mascot,icons):
+    img=create_anime_base_container(mascot,6,accent_rgb=(158,190,239),dialogue="아이콘에 마우스를 올려 자세한 내용을 확인하세요.",seed=8)
+    for row,title,icon in [(1,"공격 대상 HP바","icon_rank"),(2,"거래소 알림","icon_auction"),(3,"사이드바 HUD","icon_settings")]:
+        draw_wide_button(img,row,0,row,8,icons[icon],title,accent=(158,190,239),fill_rgb=(30,43,67))
+    draw_wide_button(img,5,0,5,0,None,"뒤로",accent=(158,190,239),fill_rgb=(30,43,67))
     return img
 
 
@@ -727,7 +698,7 @@ def build_anime_friends(mascot, icons):
         for c in range(1, 8):
             draw_item_slot(img, ox + (7 + c * 18) * SCALE, (17 + r * 18) * SCALE)
 
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_item_slot(img, ox + (7 + 3 * 18) * SCALE, (17 + 5 * 18) * SCALE)
     draw_item_slot(img, ox + (7 + 4 * 18) * SCALE, (17 + 5 * 18) * SCALE, accent=(249, 168, 212))
     draw_item_slot(img, ox + (7 + 5 * 18) * SCALE, (17 + 5 * 18) * SCALE)
@@ -972,9 +943,28 @@ def build_anime_gacha(mascot, icons):
         img.alpha_composite(pl)
 
     # Row 5: Wide Menu (0..1) & Close (7..8) buttons
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
+    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "뒤로", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
     draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
     return img
+
+
+def luna_cards(mascot,icons,cards,seed):
+    img=create_anime_base_container(mascot,6,accent_rgb=(158,190,239),dialogue="아이콘에 마우스를 올려 자세한 내용을 확인하세요.",seed=seed)
+    for r0,c0,r1,c1,icon,label in cards:
+        draw_wide_button(img,r0,c0,r1,c1,icons.get(icon),label,accent=(158,190,239),fill_rgb=(30,43,67),hero=r1>r0)
+    return img
+
+def build_luna_shop(mascot,icons):
+    return luna_cards(mascot,icons,[(1,0,3,2,"icon_shop","일반"),(1,3,3,5,"icon_usershop","유저"),(1,6,3,8,"icon_auction","경매"),(4,0,4,8,"icon_wallet","거래"),(5,3,5,5,"icon_rank","루나 뽑기")],21)
+
+def build_luna_rank(mascot,icons):
+    return luna_cards(mascot,icons,[(0,0,1,4,"icon_guild","길드"),(0,5,1,8,"icon_summon","명성"),(2,0,3,4,"icon_rank","레벨"),(2,5,3,8,"icon_accept","출석")],22)
+
+def build_luna_home(mascot,icons):
+    cards=[]
+    for i,(ico,label) in enumerate([("icon_rank","레벨·스킬"),("icon_accept","업적"),("icon_rank","칭호"),("icon_vault","개인 창고"),("icon_tpa","홈·이동"),("icon_friend","친구·팀"),("icon_rank","퀘스트"),("icon_summon","전투 기록"),("icon_wallet","송금")]):
+        row=1+i//3;c=(i%3)*3;cards.append((row,c,row,c+2,ico,label))
+    return luna_cards(mascot,icons,cards,23)
 
 
 def build_hp_segment(kind: str) -> Image.Image:
@@ -1033,6 +1023,67 @@ def build_hd_pill_badge(text: str, bg_rgba, border_rgba, text_rgba) -> Image.Ima
     return im
 
 
+GRID = [r*9+c for r in range(1,5) for c in range(1,8)]
+FOOT = [(5,0,5,1,"뒤로"),(5,7,5,8,"닫기")]
+def tabs(*names):
+    return [(0,1+i*2,0,2+i*2,n) for i,n in enumerate(names)]
+def confirm(label, row=3):
+    return ([13,45], [(row,2,4,6,label)])
+def amount(label):
+    return ([4,19,21,22,23,25,31,45],[(1,1,1,3,"구매"),(1,5,1,7,"판매"),(4,2,4,6,label)])
+# Stable private-use glyph blocks. Each panel occupies at most 16 tiles.
+PANELS = {
+    "list": (list(range(46)), []),
+    "inventory": (list(range(36))+[45], []),
+    "checkin": (list(range(10,17))+[45], [(3,2,4,6,"오늘 출석하기")]),
+    "checked": (list(range(10,17))+[45], [(3,2,4,6,"오늘 출석 완료")]),
+    "transfer": confirm("송금 확정"),
+    "combat": (GRID+[4,45], []),
+    "goods": (GRID+list(range(6))+[8,45,49,53], [(0,6,0,7,"검색")]),
+    "buy": amount("구매 확정"),
+    "sell": amount("판매 확정"),
+    "listings": (GRID+[0,45,46,49,53], tabs("검색","정렬","내 매물","등록")),
+    "duration": ([45],[(1,1,2,3,"1시간"),(1,5,2,7,"6시간"),(3,1,4,3,"24시간"),(3,5,4,7,"48시간")]),
+    "register": confirm("판매 등록 확정"),
+    "cancel": confirm("매물 취소",4),
+    "bid": confirm("입찰하기",4),
+    "purchase": confirm("구매 확정",4),
+    "mail_send": confirm("보내기"),
+    "directory": (GRID+[0,4,8,45,53], []),
+    "storage": (list(range(48))+[49,53], []),
+    "manage": ([11,13,15,45], [(3,2,3,6,"길드 탈퇴")]),
+    "leaderboard": ([0,19,22,25,30,39,45,49,53], tabs("길드","명성","레벨","출석")),
+    "quests": ([28,30,32,34], FOOT),
+    "draw": confirm("뽑기 확정"),
+    "bounties": (GRID+[0,8], []),
+    "skills": ([0,4,8,19,21,23,25], FOOT),
+    "admin": (GRID+list(range(9)), FOOT),
+    "user": ([0,10,12,14,16,28,30,32,34,40], FOOT),
+    "editor": ([4]+list(range(9,17))+list(range(18,24))+[26], []),
+    "achievements": (GRID+[0,4,48,50], FOOT),
+    "titles": (GRID+[4], FOOT),
+    "buffs": ([0,4,20,22,24], FOOT),
+    "leave": ([45],[(2,2,3,6,"탈퇴 확정")]),
+}
+def panel_art(mascot, key):
+    slots, buttons = PANELS[key]
+    rows = 3 if key == "editor" else 6
+    img = create_anime_base_container(mascot,rows,accent_rgb=(158,190,239),dialogue="아이콘 위에 마우스를 올려 보세요.",seed=35)
+    used = set()
+    for slot in slots:
+        assert slot not in used and 0 <= slot < rows*9
+        used.add(slot)
+        r,c = divmod(slot,9)
+        draw_item_slot(img,(SIDE_W+7+c*18)*SCALE,(17+r*18)*SCALE)
+    for r,c,end,col,label in buttons:
+        for y in range(r,end+1):
+            for x in range(c,col+1):
+                assert y*9+x not in used and 0<=x<9 and 0<=y<rows
+                used.add(y*9+x)
+        accent = (251,151,173) if label in ("탈퇴 확정","길드 탈퇴","매물 취소","판매","판매 확정") else (158,207,245)
+        draw_wide_button(img,r,c,end,col,None,label,accent=accent,fill_rgb=(30,43,67))
+    return img
+
 def build_hd_resource_pack():
     assets = stage_ai_assets()
     mascot = extract_mascot(assets["mascot_luna.jpg"])
@@ -1055,12 +1106,21 @@ def build_hd_resource_pack():
             "pack_format": 97,
             "min_format": [97, 0],
             "max_format": [97, 1],
-            "description": "§d✦ 달빛상회 (DalMarket 5.0 Anime HD) §f루나 마스코트 · 서브컬처 UI §8[MC 26.3]",
+            "description": "§d✦ 달빛상회 (DalMarket 6.0.2 Anime HD) §f루나 마스코트 · 서브컬처 UI §8[MC 26.3]",
         }
     }
     (RP_DIR / "pack.mcmeta").write_text(json.dumps(pack_meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
     gui_specs = [
+        *[("gui_"+key,0xE600+i*16,3 if key=="editor" else 6,lambda m,ic,k=key: panel_art(m,k))
+          for i,key in enumerate(PANELS)],
+        ("gui_guild_member",0xE500,6,lambda m,ic: luna_cards(m,ic,[(1, 0, 3, 4, 'icon_guild', '길드'), (1, 5, 3, 8, 'icon_vault', '금고'), (4, 0, 4, 8, 'icon_summon', '현상수배')],30)),
+        ("gui_guild_guest",0xE510,6,lambda m,ic: luna_cards(m,ic,[(1, 0, 3, 8, 'icon_guild', '길드 가입'), (4, 0, 4, 8, 'icon_summon', '현상수배')],31)),
+        ("gui_guild_safe",0xE520,6,lambda m,ic: luna_cards(m,ic,[(1, 0, 4, 4, 'icon_wallet', '공동 자금'), (1, 5, 4, 8, 'icon_vault', '공동 창고')],32)),
+        ("gui_mail_hub",0xE530,6,lambda m,ic: luna_cards(m,ic,[(1, 0, 4, 4, 'icon_mail', '서버 우편'), (1, 5, 4, 8, 'icon_friend', '개인 우편')],33)),
+        ("gui_social_hub",0xE540,6,lambda m,ic: luna_cards(m,ic,[(1, 0, 3, 4, 'icon_friend', '친구'), (1, 5, 3, 8, 'icon_team', '팀')],34)),
+        ("gui_details",0xE550,6,lambda m,ic: luna_cards(m,ic,[(5, 0, 5, 1, 'icon_return', '뒤로'), (5, 7, 5, 8, 'icon_close', '닫기')],35)),
+        ("gui_guild_money",0xE560,6,lambda m,ic: luna_cards(m,ic,[(3, 1, 4, 3, 'icon_wallet', '입금'), (3, 5, 4, 7, 'icon_vault', '길드장 출금')],36)),
         ("gui_hub", 0xE300, 6, build_anime_hub),
         ("gui_shop", 0xE310, 6, build_anime_shop),
         ("gui_market", 0xE320, 6, build_anime_market),
@@ -1073,6 +1133,9 @@ def build_hd_resource_pack():
         ("gui_trade", 0xE390, 6, build_anime_trade),
         ("gui_vault", 0xE3A0, 6, build_anime_vault),
         ("gui_gacha", 0xE3B0, 6, build_anime_gacha),
+        ("gui_luna_shop",0xE3C0,6,build_luna_shop),
+        ("gui_luna_rank",0xE3D0,6,build_luna_rank),
+        ("gui_luna_home",0xE3E0,6,build_luna_home),
     ]
 
     font_providers = [{
@@ -1090,6 +1153,7 @@ def build_hd_resource_pack():
     # Every tile is <= 192x168 px (< 255px) and gets alpha=1 corner anchors so Minecraft keeps exact 64pt advance!
     TILE_SCALE = 3
     gui_images = {}
+    shared_tiles = {}
     for name, base_cp, chest_rows, builder in gui_specs:
         im = builder(mascot, icons)
         gui_images[name] = im
@@ -1115,7 +1179,11 @@ def build_hd_resource_pack():
                     tile.putpixel((tw - 1, th - 1), (0, 0, 0, 1))
 
                 tile_name = f"{name}_r{r_idx}c{c_idx}.png"
-                tile.save(tex_gui / tile_name)
+                if name[4:] in PANELS:
+                    digest = hashlib.sha256(tile.tobytes()).digest()
+                    tile_name = shared_tiles.setdefault(digest, tile_name)
+                if not (tex_gui / tile_name).exists():
+                    tile.save(tex_gui / tile_name)
                 font_providers.append({
                     "type": "bitmap",
                     "file": f"dalmarket:gui/{tile_name}",
@@ -1165,6 +1233,12 @@ def build_hd_resource_pack():
             encoding="utf-8",
         )
 
+    # Keep the animated heart model from the bundled pack, including its animation metadata.
+    with zipfile.ZipFile(AI_DIR / "AngelHeart-26.3.zip") as hearts:
+        (items_def / "ach_angel_heart_max.json").write_bytes(hearts.read("assets/angel/items/heart_2d.json"))
+        import io
+        atlas = Image.open(io.BytesIO(hearts.read("assets/angel/textures/item/heart_2d.png"))).convert("RGBA")
+        icons["ach_angel_heart_max"] = atlas.crop((0,0,atlas.width,atlas.width))
     # Merge AngelHeart-26.3.zip (assets/angel/**) into unified server resource pack
     angel_zip = AI_DIR / "AngelHeart-26.3.zip"
     if angel_zip.exists():
@@ -1180,7 +1254,8 @@ def build_hd_resource_pack():
     with zipfile.ZipFile(OUT_ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
         for file_path in sorted(RP_DIR.rglob("*")):
             if file_path.is_file():
-                zf.write(file_path, file_path.relative_to(RP_DIR).as_posix())
+                info = zipfile.ZipInfo(file_path.relative_to(RP_DIR).as_posix(), (2026,1,1,0,0,0))
+                zf.writestr(info,file_path.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
 
     sha1 = hashlib.sha1(OUT_ZIP.read_bytes()).hexdigest()
     (OUT_ZIP.parent / "DalMarket-ResourcePack-26.3.sha1.txt").write_text(sha1 + "\n", encoding="utf-8")
@@ -1225,7 +1300,18 @@ def render_anime_previews(gui_images, icons):
         copy_to_artifact = False
 
     specs = [
-        ("preview_hub.png", "gui_hub", "★ 달빛상회 통합 메뉴", {}),
+        *[("preview_"+k+".png","gui_"+k,"루나",{}) for k in PANELS],
+        ("preview_guild_member.png","gui_guild_member","길드",{}),
+        ("preview_guild_guest.png","gui_guild_guest","길드",{}),
+        ("preview_guild_safe.png","gui_guild_safe","길드 금고",{}),
+        ("preview_mail_hub.png","gui_mail_hub","우편함",{}),
+        ("preview_social_hub.png","gui_social_hub","친구·팀",{}),
+        ("preview_details.png","gui_details","업적",{10:icons["ach_angel_heart_max"]}),
+        ("preview_guild_money.png","gui_guild_money","공동 자금",{}),
+        ("preview_hub.png", "gui_hub", "루나 야생", {}),
+        ("preview_luna_shop.png","gui_luna_shop","달빛상회",{}),
+        ("preview_luna_rank.png","gui_luna_rank","명예의 전당",{}),
+        ("preview_luna_home.png","gui_luna_home","마이홈",{}),
         ("preview_shop.png", "gui_shop", "★ 변동시세 상점 · 광물", {
             0: icons["icon_wallet"], 2: icons["icon_shop"], 3: icons["icon_usershop"],
             4: icons["icon_home"], 5: icons["icon_summon"], 6: icons["icon_rank"], 8: icons["icon_trend_up"],
@@ -1293,3 +1379,4 @@ def render_anime_previews(gui_images, icons):
 
 if __name__ == "__main__":
     build_hd_resource_pack()
+

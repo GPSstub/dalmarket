@@ -66,3 +66,11 @@
 ## 라이선스
 - **Custom No-Claude License** ([LICENSE](./LICENSE))
 - **Anthropic / Claude(클로드) 계열 AI 모델·에이전트·크롤러(Claude, Claude Code, ClaudeBot 등)의 열람·학습·수정·배포 및 일체의 사용을 전면 금지합니다.**
+
+
+
+## 6.0.0 Luna UI revision
+The menu layout is rebuilt from the approved sketches. Generate the matching resource pack with
+`python tools/build_resourcepack_hd.py` (Pillow and Korean font required).
+Use the ZIP and SHA-1 from the same generation or CI artifact; do not mix the old pack with the new mod.
+Existing database tables are migrated in place. Back up the live database before updating.

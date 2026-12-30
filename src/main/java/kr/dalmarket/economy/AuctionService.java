@@ -65,11 +65,17 @@ public final class AuctionService {
 
 	public long createListing(ListingType type, UUID sellerUuid, String sellerName,
 	                          String itemId, String itemName, int itemCount, String itemSnbt, long price) {
+		return createListing(type,sellerUuid,sellerName,itemId,itemName,itemCount,itemSnbt,price,24);
+	}
+
+	public long createListing(ListingType type, UUID sellerUuid, String sellerName,
+	                          String itemId, String itemName, int itemCount, String itemSnbt, long price, int hours) {
+		if (type == ListingType.AUCTION && hours != 1 && hours != 6 && hours != 24 && hours != 48) throw new IllegalArgumentException("경매 기간: 1, 6, 24, 48시간");
 		if (price <= 0 || itemCount <= 0) {
 			throw new IllegalArgumentException("가격과 수량은 1 이상이어야 합니다.");
 		}
 		long now = System.currentTimeMillis();
-		long expires = now + (type == ListingType.AUCTION ? DEFAULT_AUCTION_DURATION_MS : DEFAULT_USERSHOP_DURATION_MS);
+		long expires = now + (type == ListingType.AUCTION ? hours * 3_600_000L : DEFAULT_USERSHOP_DURATION_MS);
 		return db.inTransaction(conn -> {
 			economy.ensureAccountInternal(conn, sellerUuid, sellerName);
 			try (PreparedStatement ps = conn.prepareStatement("""
@@ -145,6 +151,7 @@ public final class AuctionService {
 			if (listing.expiresAt() <= System.currentTimeMillis()) {
 				return new ActionResult(false, "만료된 매물입니다.", null);
 			}
+			if (listing.type() == ListingType.AUCTION) return new ActionResult(false, "경매는 입찰만 가능합니다.", listing);
 			if (listing.sellerUuid().equals(buyerUuid)) {
 				return new ActionResult(false, "본인의 매물은 구매할 수 없습니다. (우클릭으로 취소 가능)", listing);
 			}
@@ -188,12 +195,78 @@ public final class AuctionService {
 		});
 	}
 
+	public enum Sort { NEWEST, PRICE_ASC, PRICE_DESC }
+	public List<Listing> searchActive(ListingType type, String query, Sort sort, int page, int size) {
+		return search(type,query,sort,page,size,size,null);
+	}
+
+	/** Fetch one extra result without shifting the next page offset. */
+	public List<Listing> searchPage(ListingType type,String query,Sort sort,int page,int size,UUID seller) {
+		return search(type,query,sort,page,size,size+1,seller);
+	}
+
+	private List<Listing> search(ListingType type,String query,Sort sort,int page,int size,int limit,UUID seller) {
+		String order = switch(sort) {
+			case NEWEST -> "created_at DESC";
+			case PRICE_ASC -> "(CAST(CASE WHEN highest_bid > 0 THEN highest_bid ELSE price END AS REAL)/item_count) ASC";
+			case PRICE_DESC -> "(CAST(CASE WHEN highest_bid > 0 THEN highest_bid ELSE price END AS REAL)/item_count) DESC";
+		};
+		String q = query == null ? "" : query.strip().toLowerCase(java.util.Locale.ROOT);
+		return db.inTransaction(conn -> {
+			List<Listing> out = new ArrayList<>();
+			try (PreparedStatement ps=conn.prepareStatement("SELECT * FROM listings WHERE status='ACTIVE' AND " + (seller==null ? "listing_type=?" : "seller_uuid=?") + " AND expires_at>? AND (instr(lower(item_name),?)>0 OR instr(lower(item_id),?)>0) ORDER BY "+order+", id DESC LIMIT ? OFFSET ?")) {
+				ps.setString(1,seller==null?type.name():seller.toString()); ps.setLong(2,System.currentTimeMillis()); ps.setString(3,q); ps.setString(4,q);
+				ps.setInt(5,limit); ps.setInt(6,Math.max(0,page)*size);
+				try(ResultSet rs=ps.executeQuery()){while(rs.next())out.add(mapListing(rs));}
+			}
+			return out;
+		});
+	}
+
+	public List<Listing> listByBidder(UUID uuid) {
+		return db.inTransaction(conn -> {
+			List<Listing> out = new ArrayList<>();
+			try(PreparedStatement ps=conn.prepareStatement("SELECT * FROM listings WHERE status='ACTIVE' AND expires_at>? AND highest_bidder_uuid=? ORDER BY expires_at")) {
+				ps.setLong(1,System.currentTimeMillis()); ps.setString(2,uuid.toString());
+				try(ResultSet rs=ps.executeQuery()){while(rs.next())out.add(mapListing(rs));}
+			}
+			return out;
+		});
+	}
+
+	public ActionResult bid(long id, UUID bidder, String name, long amount) {
+		return db.inTransaction(conn -> {
+			Listing l=findByIdInternal(conn,id);
+			if(l==null || l.type()!=ListingType.AUCTION || !"ACTIVE".equals(l.status()) || l.expiresAt()<=System.currentTimeMillis())
+				return new ActionResult(false,"경매가 종료되었거나 존재하지 않습니다.",l);
+			if(l.sellerUuid().equals(bidder)) return new ActionResult(false,"자신의 경매에는 입찰할 수 없습니다.",l);
+			if(amount<l.price() || amount<=l.highestBid()) return new ActionResult(false,"시작가 이상, 최고 입찰가보다 높은 금액이어야 합니다.",l);
+			economy.ensureAccountInternal(conn,bidder,name);
+			long bal=economy.getBalanceInternal(conn,bidder);
+			boolean same=bidder.equals(l.highestBidderUuid());
+			long needed=same ? amount-l.highestBid() : amount;
+			if(bal<needed) return new ActionResult(false,"입찰금 잔액이 부족합니다.",l);
+			if(!same && l.highestBidderUuid()!=null) {
+				long previous=economy.getBalanceInternal(conn,l.highestBidderUuid());
+				economy.updateBalanceInternal(conn,l.highestBidderUuid(),Math.addExact(previous,l.highestBid()));
+				economy.auditInternal(conn,l.highestBidderUuid().toString(),null,"BID_REFUND",l.highestBid(),"listing="+id);
+			}
+			economy.updateBalanceInternal(conn,bidder,bal-needed);
+			try(PreparedStatement ps=conn.prepareStatement("UPDATE listings SET highest_bid=?,highest_bidder_uuid=?,highest_bidder_name=? WHERE id=? AND status='ACTIVE'")){
+				ps.setLong(1,amount);ps.setString(2,bidder.toString());ps.setString(3,name);ps.setLong(4,id);ps.executeUpdate();
+			}
+			economy.auditInternal(conn,bidder.toString(),l.sellerUuid().toString(),"AUCTION_BID",-needed,"listing="+id);
+			return new ActionResult(true,"입찰 완료: "+EconomyService.formatMoney(amount),findByIdInternal(conn,id));
+		});
+	}
+
 	public ActionResult cancelListing(long listingId, UUID requesterUuid, boolean isAdmin) {
 		return db.inTransaction(conn -> {
 			Listing listing = findByIdInternal(conn, listingId);
 			if (listing == null || !"ACTIVE".equals(listing.status())) {
 				return new ActionResult(false, "취소할 수 있는 매물이 아닙니다.", null);
 			}
+			if (!isAdmin && listing.highestBidderUuid() != null) return new ActionResult(false, "입찰자가 있는 경매는 취소할 수 없습니다.", listing);
 			if (!isAdmin && !listing.sellerUuid().equals(requesterUuid)) {
 				return new ActionResult(false, "본인의 매물만 취소할 수 있습니다.", listing);
 			}
@@ -224,7 +297,7 @@ public final class AuctionService {
 				}
 			}
 			for (Listing l : expired) {
-				try (PreparedStatement ps = conn.prepareStatement("UPDATE listings SET status = 'EXPIRED' WHERE id = ? AND status = 'ACTIVE'")) {
+				try (PreparedStatement ps = conn.prepareStatement("UPDATE listings SET status = CASE WHEN highest_bidder_uuid IS NOT NULL THEN 'SOLD' ELSE 'EXPIRED' END WHERE id = ? AND status = 'ACTIVE'")) {
 					ps.setLong(1, l.id());
 					if (ps.executeUpdate() == 0) continue;
 				}
@@ -345,3 +418,4 @@ public final class AuctionService {
 		);
 	}
 }
+

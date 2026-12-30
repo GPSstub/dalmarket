@@ -1,14 +1,17 @@
 {
-	"required": true,
-	"minVersion": "0.8",
-	"package": "kr.dalmarket.mixin",
-	"compatibilityLevel": "JAVA_21",
-	"mixins": [
-		"PvpFameScalingMixin",
-		"CombatCommandBlockMixin",
-		"AngelHeartConsumeMixin"
-	],
-	"injectors": {
-		"defaultRequire": 1
-	}
+  "required": true,
+  "minVersion": "0.8",
+  "package": "kr.dalmarket.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PvpFameScalingMixin",
+    "CombatCommandBlockMixin",
+    "AngelHeartConsumeMixin",
+    "WardenNemesisEffectMixin",
+    "DisplayInvoker",
+    "TextDisplayInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

@@ -50,6 +50,48 @@ public final class UiTheme {
 	public static final String GUI_TRADE = tiledGui(0xE390, 4);
 	public static final String GUI_VAULT = tiledGui(0xE3A0, 4);
 	public static final String GUI_GACHA = tiledGui(0xE3B0, 4);
+	public static final String GUI_LUNA_SHOP = tiledGui(0xE3C0,4);
+	public static final String GUI_LUNA_RANK = tiledGui(0xE3D0,4);
+	public static final String GUI_LUNA_HOME = tiledGui(0xE3E0,4);
+
+	public static final String PANEL_LIST = tiledGui(0xE600,4);
+	public static final String PANEL_INVENTORY = tiledGui(0xE610,4);
+	public static final String PANEL_CHECKIN = tiledGui(0xE620,4);
+	public static final String PANEL_CHECKED = tiledGui(0xE630,4);
+	public static final String PANEL_TRANSFER = tiledGui(0xE640,4);
+	public static final String PANEL_COMBAT = tiledGui(0xE650,4);
+	public static final String PANEL_GOODS = tiledGui(0xE660,4);
+	public static final String PANEL_BUY = tiledGui(0xE670,4);
+	public static final String PANEL_SELL = tiledGui(0xE680,4);
+	public static final String PANEL_LISTINGS = tiledGui(0xE690,4);
+	public static final String PANEL_DURATION = tiledGui(0xE6A0,4);
+	public static final String PANEL_REGISTER = tiledGui(0xE6B0,4);
+	public static final String PANEL_CANCEL = tiledGui(0xE6C0,4);
+	public static final String PANEL_BID = tiledGui(0xE6D0,4);
+	public static final String PANEL_PURCHASE = tiledGui(0xE6E0,4);
+	public static final String PANEL_MAIL_SEND = tiledGui(0xE6F0,4);
+	public static final String PANEL_DIRECTORY = tiledGui(0xE700,4);
+	public static final String PANEL_STORAGE = tiledGui(0xE710,4);
+	public static final String PANEL_MANAGE = tiledGui(0xE720,4);
+	public static final String PANEL_LEADERBOARD = tiledGui(0xE730,4);
+	public static final String PANEL_QUESTS = tiledGui(0xE740,4);
+	public static final String PANEL_DRAW = tiledGui(0xE750,4);
+	public static final String PANEL_BOUNTIES = tiledGui(0xE760,4);
+	public static final String PANEL_SKILLS = tiledGui(0xE770,4);
+	public static final String PANEL_ADMIN = tiledGui(0xE780,4);
+	public static final String PANEL_USER = tiledGui(0xE790,4);
+	public static final String PANEL_EDITOR = tiledGui(0xE7A0,3);
+	public static final String PANEL_ACHIEVEMENTS = tiledGui(0xE7B0,4);
+	public static final String PANEL_TITLES = tiledGui(0xE7C0,4);
+	public static final String PANEL_BUFFS = tiledGui(0xE7D0,4);
+	public static final String PANEL_LEAVE = tiledGui(0xE7E0,4);
+	public static final String GUI_GUILD_MEMBER = tiledGui(0xE500,4);
+	public static final String GUI_GUILD_GUEST = tiledGui(0xE510,4);
+	public static final String GUI_GUILD_SAFE = tiledGui(0xE520,4);
+	public static final String GUI_MAIL_HUB = tiledGui(0xE530,4);
+	public static final String GUI_SOCIAL_HUB = tiledGui(0xE540,4);
+	public static final String GUI_DETAILS = tiledGui(0xE550,4);
+	public static final String GUI_GUILD_MONEY = tiledGui(0xE560,4);
 
 	private static String tiledGui(int baseCodePoint, int tileRows) {
 		StringBuilder sb = new StringBuilder();
@@ -96,6 +138,14 @@ public final class UiTheme {
 	public static Component containerTitle(String guiGlyph, String titleText, boolean resourcePackUi) {
 		if (!resourcePackUi) {
 			return Component.literal("✦ " + titleText).withStyle(Style.EMPTY.withColor(0xFACC15).withBold(true));
+		}
+		// Keep long user-defined names inside the 176-point inventory header.
+		int width=0;
+		for(int i=0;i<titleText.length();){
+			int cp=titleText.codePointAt(i);
+			width+=cp==' '?5:cp<128?7:10;
+			if(width>136){ titleText=titleText.substring(0,i)+"…"; break; }
+			i+=Character.charCount(cp);
 		}
 		// White color (#FFFFFF) is mandatory so Minecraft does not darken the bitmap GUI overlay!
 		return Component.empty()
@@ -334,3 +384,4 @@ public final class UiTheme {
 		playPrivateSound(player, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch);
 	}
 }
+

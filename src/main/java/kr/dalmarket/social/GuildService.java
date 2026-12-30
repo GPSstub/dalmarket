@@ -441,6 +441,7 @@ public final class GuildService {
 				if (cnt > 1) {
 					return new Result(false, "길드장은 다른 길드원에게 위임하거나 모든 멤버를 내보낸 뒤 해산할 수 있습니다.");
 				}
+				if (warehouseNotEmpty(conn,m.guildId())) return new Result(false,"길드 공동 창고를 먼저 비워 주세요.");
 				try (PreparedStatement ps = conn.prepareStatement("DELETE FROM guilds WHERE id = ?")) {
 					ps.setLong(1, m.guildId());
 					ps.executeUpdate();
@@ -590,6 +591,9 @@ public final class GuildService {
 
 	public Result adminDisbandGuild(String guildName) {
 		return db.inTransaction(conn -> {
+			try (PreparedStatement q=conn.prepareStatement("SELECT id FROM guilds WHERE LOWER(name)=LOWER(?)")) {
+                q.setString(1,guildName);try(ResultSet rs=q.executeQuery()){if(rs.next() && warehouseNotEmpty(conn,rs.getLong(1))) return new Result(false,"길드 공동 창고를 먼저 비워 주세요.");}
+            }
 			try (PreparedStatement ps = conn.prepareStatement("DELETE FROM guilds WHERE LOWER(name) = LOWER(?)")) {
 				ps.setString(1, guildName);
 				int rows = ps.executeUpdate();
@@ -598,6 +602,12 @@ public final class GuildService {
 			}
 		});
 	}
+
+    private boolean warehouseNotEmpty(Connection conn,long guildId) throws SQLException {
+        try(PreparedStatement q=conn.prepareStatement("SELECT 1 FROM luna_guild_items WHERE guild_id=? LIMIT 1")) {
+            q.setLong(1,guildId);try(ResultSet rs=q.executeQuery()){return rs.next();}
+        }
+    }
 
 	public List<GuildRankEntry> getTopGuilds(int limit) {
 		return db.inTransaction(conn -> {
@@ -684,3 +694,4 @@ public final class GuildService {
 		}
 	}
 }
+

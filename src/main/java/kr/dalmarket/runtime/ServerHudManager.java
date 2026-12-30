@@ -195,12 +195,12 @@ public final class ServerHudManager {
 		double y = target.getY() + target.getBbHeight() + hpOffset;
 		double z = target.getZ();
 		display.setPos(x, y, z);
-		display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
-		display.setPosRotInterpolationDuration(2);
+		((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$billboard(Display.BillboardConstraints.CENTER);
+		((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$interpolation(2);
 		// Not see-through so it naturally respects walls, plus our multi-point line-of-sight check
-		display.setFlags(Display.TextDisplay.FLAG_SHADOW);
-		display.setBackgroundColor(0x00000000); // Transparent background so the HD segmented bar floats cleanly!
-		display.setText(UiTheme.buildSegmentedHpBar(target.getHealth(), target.getMaxHealth(), s.resourcePackUi()));
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$flags(Display.TextDisplay.FLAG_SHADOW);
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$background(0x00000000); // Transparent background so the HD segmented bar floats cleanly!
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$text(UiTheme.buildSegmentedHpBar(target.getHealth(), target.getMaxHealth(), s.resourcePackUi()));
 
 		OverheadHpMarker marker = new OverheadHpMarker(eid, euuid, display, target, expires);
 		if (hasLineOfSightMultiPoint(attacker, target)) {
@@ -249,7 +249,7 @@ public final class ServerHudManager {
 				} else {
 					double hpOffset = (m.target instanceof ServerPlayer tp && activeOverheadTitles.containsKey(tp.getUUID())) ? 0.86 : 0.62;
 					m.template.setPos(m.target.getX(), m.target.getY() + m.target.getBbHeight() + hpOffset, m.target.getZ());
-					m.template.setText(UiTheme.buildSegmentedHpBar(m.target.getHealth(), m.target.getMaxHealth(), settings.get(attacker.getUUID()).resourcePackUi()));
+					((kr.dalmarket.mixin.TextDisplayInvoker)(Object)m.template).dalmarket$text(UiTheme.buildSegmentedHpBar(m.target.getHealth(), m.target.getMaxHealth(), settings.get(attacker.getUUID()).resourcePackUi()));
 					if (!m.spawned) {
 						spawnMarker(attacker, m);
 					} else {
@@ -334,7 +334,7 @@ public final class ServerHudManager {
 		if (existing != null) {
 			if (!sig.equals(existing.signature)) {
 				existing.signature = sig;
-				existing.template.setText(UiTheme.formatTitleComponent(equipped));
+				((kr.dalmarket.mixin.TextDisplayInvoker)(Object)existing.template).dalmarket$text(UiTheme.formatTitleComponent(equipped));
 				var dirty = existing.template.getEntityData().packDirty();
 				if (dirty != null && !dirty.isEmpty() && server != null) {
 					for (UUID viewerId : existing.viewers) {
@@ -354,11 +354,11 @@ public final class ServerHudManager {
 		display.setId(eid);
 		display.setUUID(euuid);
 		display.setPos(player.getX(), player.getY() + player.getBbHeight() + 0.56, player.getZ());
-		display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
-		display.setPosRotInterpolationDuration(2);
-		display.setFlags(Display.TextDisplay.FLAG_SHADOW);
-		display.setBackgroundColor(0x00000000);
-		display.setText(UiTheme.formatTitleComponent(equipped));
+		((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$billboard(Display.BillboardConstraints.CENTER);
+		((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$interpolation(2);
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$flags(Display.TextDisplay.FLAG_SHADOW);
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$background(0x00000000);
+		((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$text(UiTheme.formatTitleComponent(equipped));
 		activeOverheadTitles.put(uuid, new OverheadTitleMarker(eid, euuid, display, sig));
 	}
 
@@ -454,3 +454,4 @@ public final class ServerHudManager {
 		return server.getPlayerList().isOp(player.nameAndId());
 	}
 }
+

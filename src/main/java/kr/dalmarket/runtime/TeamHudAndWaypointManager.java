@@ -123,11 +123,11 @@ public final class TeamHudAndWaypointManager {
 				display.setId(eid);
 				display.setUUID(euuid);
 				display.setPos(mx, my, mz);
-				display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
-				display.setPosRotInterpolationDuration(5);
-				display.setFlags((byte) (Display.TextDisplay.FLAG_SEE_THROUGH | Display.TextDisplay.FLAG_SHADOW));
-				display.setBackgroundColor(0x781A1836);
-				display.setText(label);
+				((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$billboard(Display.BillboardConstraints.CENTER);
+				((kr.dalmarket.mixin.DisplayInvoker)(Object)display).dalmarket$interpolation(5);
+				((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$flags((byte) (Display.TextDisplay.FLAG_SEE_THROUGH | Display.TextDisplay.FLAG_SHADOW));
+				((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$background(0x781A1836);
+				((kr.dalmarket.mixin.TextDisplayInvoker)(Object)display).dalmarket$text(label);
 
 				viewer.connection.send(new ClientboundAddEntityPacket(
 					eid, euuid, mx, my, mz, 0f, 0f, EntityTypes.TEXT_DISPLAY, 0, Vec3.ZERO, 0.0
@@ -139,7 +139,7 @@ public final class TeamHudAndWaypointManager {
 				viewerMap.put(targetId, new VirtualMarker(eid, euuid, display, viewerDim));
 			} else {
 				vm.template.setPos(mx, my, mz);
-				vm.template.setText(label);
+				((kr.dalmarket.mixin.TextDisplayInvoker)(Object)vm.template).dalmarket$text(label);
 				viewer.connection.send(ClientboundEntityPositionSyncPacket.of(vm.template));
 				var dirty = vm.template.getEntityData().packDirty();
 				if (dirty != null && !dirty.isEmpty()) {
@@ -175,3 +175,4 @@ public final class TeamHudAndWaypointManager {
 			.append(Component.literal("▼").withStyle(Style.EMPTY.withColor(nameColor).withBold(true)));
 	}
 }
+

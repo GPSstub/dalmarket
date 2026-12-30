@@ -65,6 +65,56 @@ final class AchievementRegressionTest {
 		}
 	}
 
+	@Test
+	void wardenNemesisTitleAndSoloBarehandTrackerAndDropRates() throws Exception {
+		Path file = tempDir.resolve("warden.db");
+		try (DatabaseManager db = new DatabaseManager(file)) {
+			TitleService titles = new TitleService(db);
+			AchievementService service = new AchievementService(db, new EconomyService(db), titles);
+
+			// 1. [워든 대항마] title seeded & equipped passive check
+			var def = titles.getTitleDef(AchievementService.TITLE_WARDEN_NEMESIS).orElseThrow();
+			assertEquals("워든 대항마", def.displayText());
+			UUID p1 = UUID.randomUUID();
+			UUID p2 = UUID.randomUUID();
+			assertFalse(service.hasWardenNemesisEquipped(p1));
+			assertTrue(titles.grantTitle(p1, AchievementService.TITLE_WARDEN_NEMESIS, true).success());
+			assertTrue(service.hasWardenNemesisEquipped(p1));
+			assertTrue(AchievementService.isWardenNemesisEquipped(p1));
+
+			// 2. Solo barehand Warden fight tracker: pure solo barehand passes
+			UUID warden1 = UUID.randomUUID();
+			service.recordWardenDamageCore(warden1, p1, true);
+			service.recordWardenDamageCore(warden1, p1, true);
+			assertTrue(service.isWardenEligibleForBarehand(warden1, p1));
+
+			// 3. Weapon / non-direct hit disqualifies the Warden fight
+			UUID warden2 = UUID.randomUUID();
+			service.recordWardenDamageCore(warden2, p1, true);
+			service.recordWardenDamageCore(warden2, p1, false);
+			assertFalse(service.isWardenEligibleForBarehand(warden2, p1));
+
+			// 4. Second player intervening disqualifies solo barehand credit
+			UUID warden3 = UUID.randomUUID();
+			service.recordWardenDamageCore(warden3, p1, true);
+			service.recordWardenDamageCore(warden3, p2, true);
+			assertFalse(service.isWardenEligibleForBarehand(warden3, p1));
+			assertFalse(service.isWardenEligibleForBarehand(warden3, p2));
+
+			// 5. Drop rate constants match exact specification
+			assertEquals(0.03f, AngelHeartService.DESERT_PYRAMID_CHEST_CHANCE, 1e-6f);
+			assertEquals(0.01f, AngelHeartService.ANCIENT_CITY_CHEST_CHANCE, 1e-6f);
+			assertEquals(0.005f, AngelHeartService.END_CITY_CHEST_CHANCE, 1e-6f);
+			assertEquals(0.02, AngelHeartService.WARDEN_KILL_DROP_CHANCE, 1e-9);
+			assertEquals(0.005, AngelHeartService.WITHER_KILL_DROP_CHANCE, 1e-9);
+			assertEquals(0.03, AngelHeartService.DRAGON_KILL_DROP_CHANCE, 1e-9);
+			assertEquals(0.003, AngelHeartService.DAILY_ALL_QUEST_DROP_CHANCE, 1e-9);
+			assertEquals(0.01, AngelHeartService.CHECKIN_7DAY_DROP_CHANCE, 1e-9);
+			assertEquals(0.10, AchievementService.WARDEN_NEMESIS_WITHER_DROP_CHANCE, 1e-9);
+			assertEquals(5.0f, AchievementService.WARDEN_NEMESIS_DAMAGE_MULT, 1e-6f);
+		}
+	}
+
 	private void writeHeartCount(DatabaseManager db, UUID player, int count) {
 		db.inTransactionVoid(conn -> {
 			try (var ps = conn.prepareStatement("""

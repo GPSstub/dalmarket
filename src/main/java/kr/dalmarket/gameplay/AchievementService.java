@@ -386,8 +386,11 @@ public final class AchievementService {
 
 	public Set<String> getCollectedNetheriteTrims(UUID playerUuid) {
 		if (playerUuid == null) return Set.of();
-		Set<String> cached = trimCache.get(playerUuid);
-		if (cached != null) return Set.copyOf(cached);
+		return Set.copyOf(trimCache.computeIfAbsent(playerUuid, this::loadNetheriteTrims));
+	}
+
+	// The cache mapping function must never modify trimCache itself.
+	private Set<String> loadNetheriteTrims(UUID playerUuid) {
 		Set<String> loaded = db.inTransaction(conn -> {
 			Set<String> set = new HashSet<>();
 			try (PreparedStatement ps = conn.prepareStatement("SELECT trim_slot FROM player_netherite_trims WHERE player_uuid = ?")) {
@@ -402,17 +405,12 @@ public final class AchievementService {
 		});
 		Set<String> conc = ConcurrentHashMap.newKeySet();
 		conc.addAll(loaded);
-		trimCache.put(playerUuid, conc);
-		return Set.copyOf(conc);
+		return conc;
 	}
 
 	public int recordNetheriteTrim(UUID playerUuid, String trimSlotKey) {
 		if (playerUuid == null || trimSlotKey == null || trimSlotKey.isBlank()) return 0;
-		Set<String> set = trimCache.computeIfAbsent(playerUuid, k -> {
-			Set<String> s = ConcurrentHashMap.newKeySet();
-			s.addAll(getCollectedNetheriteTrims(k));
-			return s;
-		});
+		Set<String> set = trimCache.computeIfAbsent(playerUuid, this::loadNetheriteTrims);
 		if (set.add(trimSlotKey)) {
 			db.inTransactionVoid(conn -> {
 				try (PreparedStatement ps = conn.prepareStatement("""

@@ -268,7 +268,7 @@ public final class DalMarketScreens {
 			boolean done=(i+1<today)||(ci.checkedInToday()&&i+1==today);
 			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,i==6?List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1),UiTheme.line("무료 뽑기 티켓 1장 + 루나의 단골 칭호",0xF6D986)):List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
 		}
-		card(gui,3,2,4,6,ci.checkedInToday()?Items.EMERALD:Items.CLOCK,ci.checkedInToday()?"오늘 출석 완료":"오늘 출석하기",q->{var r=quests.checkIn(q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());sidebar.refreshNow(q);openCheckIn(q);});
+		card(gui,3,2,4,6,ci.checkedInToday()?Items.EMERALD:Items.CLOCK,ci.checkedInToday()?"오늘 출석 완료":"오늘 출석하기",q->{var r=quests.checkIn(q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());if(r.success()&&r.newStreak()==7){AngelHeartService.tryDropToMail(q,auction,AngelHeartService.CHECKIN_7DAY_DROP_CHANCE,"7일 연속 출석");}sidebar.refreshNow(q);openCheckIn(q);});
 		back(gui,this::openHub);gui.open(p);
 	}
 	private void openTransfer(ServerPlayer p){
@@ -1901,6 +1901,7 @@ public final class DalMarketScreens {
 			p.sendSystemMessage(Component.literal((res.success() ? "★ [올클리어] " : "✖ ") + res.message())
 				.withStyle(res.success() ? ChatFormatting.GOLD : ChatFormatting.RED));
 			if (res.success()) {
+				AngelHeartService.tryDropToMail(p, auction, AngelHeartService.DAILY_ALL_QUEST_DROP_CHANCE, "일일 퀘스트 올클리어");
 				UiTheme.playPrivateSound(p, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.7f, 1.1f);
 				p.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, p.getX(), p.getY() + 1.0, p.getZ(), 28, 0.6, 0.7, 0.6, 0.15);
 				sidebar.refreshNow(p);

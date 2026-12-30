@@ -52,6 +52,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
@@ -280,8 +281,13 @@ public class DalMarketMod implements ModInitializer {
 			angelHearts.applyBonusHealth(newPlayer);
 		});
 		LootTableEvents.MODIFY.register((key, tableBuilder, source, registries) -> {
-			if (source.isBuiltin() && BuiltInLootTables.DESERT_PYRAMID.equals(key)) {
+			if (!source.isBuiltin()) return;
+			if (BuiltInLootTables.DESERT_PYRAMID.equals(key)) {
 				tableBuilder.withPool(AngelHeartService.createDesertPyramidLootPool());
+			} else if (BuiltInLootTables.ANCIENT_CITY.equals(key)) {
+				tableBuilder.withPool(AngelHeartService.createChestLootPool(AngelHeartService.ANCIENT_CITY_CHEST_CHANCE));
+			} else if (BuiltInLootTables.END_CITY_TREASURE.equals(key)) {
+				tableBuilder.withPool(AngelHeartService.createChestLootPool(AngelHeartService.END_CITY_CHEST_CHANCE));
 			}
 		});
 
@@ -311,6 +317,9 @@ public class DalMarketMod implements ModInitializer {
 			return true;
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
+			if (entity instanceof Warden warden && damageTaken > 0.0f) {
+				achievements.recordWardenDamage(warden, source);
+			}
 			Entity attacker = source.getEntity();
 			if (attacker instanceof ServerPlayer sp) {
 				if (entity instanceof ServerPlayer victim && teams.areTeammates(sp.getUUID(), victim.getUUID())) {
@@ -394,13 +403,25 @@ public class DalMarketMod implements ModInitializer {
 			} else if (source.getEntity() instanceof ServerPlayer killer) {
 				achievements.checkWardenBarehand(killer, entity, source);
 				achievements.recordWitherKill(killer, entity);
-				if (entity instanceof Enemy && !killer.isCreative() && !killer.isSpectator()) {
-					screens.celebrateQuestComplete(killer, quests.recordProgress(killer.getUUID(), QuestService.QuestType.KILL_HOSTILE, 1));
-					skills.onHostileKilled(killer);
-					int xp = (entity instanceof Warden || entity instanceof WitherBoss || entity instanceof EnderDragon) ? 200 : 12;
-					permLevels.addXp(killer, xp, "mob");
-					achievements.checkPermLevel300(killer, permLevels.getLevel(killer.getUUID()));
+				if (!killer.isCreative() && !killer.isSpectator()) {
+					if (entity instanceof Warden) {
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.WARDEN_KILL_DROP_CHANCE, "워든 처치");
+					} else if (entity instanceof WitherBoss) {
+						achievements.tryGrantWardenNemesisOnWitherKill(killer);
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.WITHER_KILL_DROP_CHANCE, "위더 처치");
+					} else if (entity instanceof EnderDragon) {
+						AngelHeartService.tryDropToMail(killer, auction, AngelHeartService.DRAGON_KILL_DROP_CHANCE, "엔더 드래곤 처치");
+					}
+					if (entity instanceof Enemy) {
+						screens.celebrateQuestComplete(killer, quests.recordProgress(killer.getUUID(), QuestService.QuestType.KILL_HOSTILE, 1));
+						skills.onHostileKilled(killer);
+						int xp = (entity instanceof Warden || entity instanceof WitherBoss || entity instanceof EnderDragon) ? 200 : 12;
+						permLevels.addXp(killer, xp, "mob");
+						achievements.checkPermLevel300(killer, permLevels.getLevel(killer.getUUID()));
+					}
 				}
+			} else if (entity instanceof Warden warden) {
+				achievements.clearWardenFight(warden.getUUID());
 			}
 		});
 
@@ -463,6 +484,13 @@ public class DalMarketMod implements ModInitializer {
 						for (ServerPlayer online : server.getPlayerList().getPlayers()) {
 							online.sendSystemMessage(djb.banner());
 						}
+					}
+				}
+			}
+			if (schedulerTicks % 20 == 0) { // Clear lingering Darkness if player equipped [워든 대항마]
+				for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+					if (achievements.hasWardenNemesisEquipped(sp.getUUID()) && sp.hasEffect(MobEffects.DARKNESS)) {
+						sp.removeEffect(MobEffects.DARKNESS);
 					}
 				}
 			}

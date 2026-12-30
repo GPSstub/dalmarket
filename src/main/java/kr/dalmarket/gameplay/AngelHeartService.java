@@ -1,6 +1,8 @@
 package kr.dalmarket.gameplay;
 
 import kr.dalmarket.db.DatabaseManager;
+import kr.dalmarket.economy.AuctionService;
+import kr.dalmarket.ui.ItemCodecHelper;
 import kr.dalmarket.ui.UiTheme;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
@@ -44,6 +46,13 @@ public final class AngelHeartService {
 
 	public static final int MAX_BONUS_HEARTS = 10; // +10 hearts (+20 HP -> 20 total hearts)
 	public static final float DESERT_PYRAMID_CHEST_CHANCE = 0.03f;
+	public static final float ANCIENT_CITY_CHEST_CHANCE = 0.01f;
+	public static final float END_CITY_CHEST_CHANCE = 0.005f;
+	public static final double WARDEN_KILL_DROP_CHANCE = 0.02;
+	public static final double WITHER_KILL_DROP_CHANCE = 0.005;
+	public static final double DRAGON_KILL_DROP_CHANCE = 0.03;
+	public static final double DAILY_ALL_QUEST_DROP_CHANCE = 0.003;
+	public static final double CHECKIN_7DAY_DROP_CHANCE = 0.01;
 	public static final String NBT_KEY = "dalmarket_angel_heart";
 	public static final Identifier MODEL_ID = Identifier.fromNamespaceAndPath("angel", "heart_3d");
 	public static final Identifier HEALTH_MODIFIER_ID = Identifier.fromNamespaceAndPath("dalmarket", "angel_heart_bonus");
@@ -72,7 +81,7 @@ public final class AngelHeartService {
 			UiTheme.line("섭취 시 최대 체력이 영구적으로 +1칸(♥) 증가합니다.", 0xFDE68A),
 			UiTheme.line("사망 후 부활해도 추가된 체력은 영구 유지됩니다.", 0xCBD5E1),
 			UiTheme.kvLine("최대 추가 한도", "+" + MAX_BONUS_HEARTS + "칸 (총 " + (10 + MAX_BONUS_HEARTS) + "칸)", 0xFB7185),
-			UiTheme.line("획득처: 사막 피라미드 보물 상자 (희귀)", 0x94A3B8)
+			UiTheme.line("획득처: 보스·구조물 상자·출석·일일퀘·가챠", 0x94A3B8)
 		));
 	}
 
@@ -115,8 +124,12 @@ public final class AngelHeartService {
 	}
 
 	public static LootPool.Builder createDesertPyramidLootPool() {
+		return createChestLootPool(DESERT_PYRAMID_CHEST_CHANCE);
+	}
+
+	public static LootPool.Builder createChestLootPool(float chance) {
 		return LootPool.lootPool()
-			.when(LootItemRandomChanceCondition.randomChance(DESERT_PYRAMID_CHEST_CHANCE))
+			.when(LootItemRandomChanceCondition.randomChance(chance))
 			.add(LootItem.lootTableItem(Items.APPLE)
 				.apply(SetComponentsFunction.setComponent(DataComponents.ITEM_MODEL, MODEL_ID))
 				.apply(SetComponentsFunction.setComponent(DataComponents.CUSTOM_NAME, itemName()))
@@ -125,6 +138,34 @@ public final class AngelHeartService {
 				.apply(SetComponentsFunction.setComponent(DataComponents.CONSUMABLE, consumableProperties()))
 				.apply(SetComponentsFunction.setComponent(DataComponents.CUSTOM_DATA, customDataTag()))
 				.apply(SetComponentsFunction.setComponent(DataComponents.MAX_STACK_SIZE, 16)));
+	}
+
+	/**
+	 * Rolls a rare Angel Heart drop and delivers it safely via server mail_box.
+	 */
+	public static boolean tryDropToMail(ServerPlayer player, AuctionService auction, double chance, String sourceLabel) {
+		if (player == null || auction == null || chance <= 0.0) return false;
+		if (java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= chance) return false;
+		deliverToMail(player, auction, sourceLabel);
+		return true;
+	}
+
+	public static void deliverToMail(ServerPlayer player, AuctionService auction, String sourceLabel) {
+		if (player == null || auction == null) return;
+		ItemStack heart = createAngelHeart(1);
+		String snbt = ItemCodecHelper.encode(heart, player.level().registryAccess());
+		auction.depositToMail(
+			player.getUUID(),
+			"minecraft:apple",
+			"✦ 천사의 심장 ✦",
+			1,
+			snbt,
+			"천사의 심장 획득 (" + sourceLabel + ")"
+		);
+		UiTheme.playPrivateSound(player, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.85f, 1.2f);
+		player.level().sendParticles(ParticleTypes.HEART, player.getX(), player.getY() + 1.2, player.getZ(), 20, 0.6, 0.6, 0.6, 0.1);
+		player.sendSystemMessage(Component.literal("♥ [천사의 심장 획득!] " + sourceLabel + " 보상으로 [✦ 천사의 심장 ✦] 1개가 서버 우편함(/우편함)으로 도착했습니다!")
+			.withStyle(Style.EMPTY.withColor(0xF472B6).withBold(true)));
 	}
 
 	public int getBonusHearts(UUID uuid) {

@@ -62,6 +62,10 @@ public final class AchievementService {
 	public static final String ACH_GIANT_SLAYER_10M = "giant_slayer_10m";
 	public static final String ACH_PERM_LEVEL_300 = "perm_level_300";
 
+	// Independent Angel Heart capstone (does not change existing Legend requirements).
+	public static final String ACH_ANGEL_HEART_MAX = "angel_heart_max";
+	public static final String TITLE_RAPHAEL_DESCENT = "raphael_descent";
+
 	// Meta capstone achievement -> grants [전설] title
 	public static final String ACH_ALL_LEGEND = "all_legend";
 	public static final String TITLE_LEGEND_MASTER = "legend_master";
@@ -154,6 +158,7 @@ public final class AchievementService {
 				{ACH_KILLSTREAK_100, "불패의 학살자", "사망하지 않고 PvP 연속 100킬을 달성하세요!", null, 250_000L, "minecraft:netherite_sword", 1},
 				{ACH_GIANT_SLAYER_10M, "하극상의 증명", "자신보다 명성이 1,000만 이상 높은 상대를 PvP로 처치하세요!", null, 200_000L, "minecraft:dragon_head", 1},
 				{ACH_PERM_LEVEL_300, "초월의 경지", "영구 레벨 Lv.300을 달성하세요!", null, 200_000L, "minecraft:experience_bottle", 1},
+				{ACH_ANGEL_HEART_MAX, "천사의 심장", "천사의 심장으로 영구 추가 체력 +" + AngelHeartService.MAX_BONUS_HEARTS + "칸을 모두 채우세요!", TITLE_RAPHAEL_DESCENT, 0L, "minecraft:heart_of_the_sea", 1},
 				{ACH_ALL_LEGEND, "살아있는 전설", "모든 기본 업적을 전부 달성! [전설] 칭호(사망 시 1회 부활+5초 무적, 24시간 쿨타임)", TITLE_LEGEND_MASTER, 1_000_000L, "minecraft:totem_of_undying", 1},
 			};
 			try (PreparedStatement ps = conn.prepareStatement("""
@@ -436,6 +441,7 @@ public final class AchievementService {
 			case ACH_MINE_5M -> "진행도: " + String.format("%,d / %,d 개", getStat(playerUuid, STAT_BLOCKS_BROKEN), MINE_BLOCKS_TARGET);
 			case ACH_KILLSTREAK_100 -> "현재 연속 킬: " + getStat(playerUuid, STAT_PVP_KILLSTREAK) + " / " + KILLSTREAK_TARGET;
 			case ACH_ALL_TRIM_NETHERITE -> "형판 수집: " + getCollectedNetheriteTrims(playerUuid).size() + " / " + (DEFAULT_TRIM_PATTERN_COUNT * 4);
+			case ACH_ANGEL_HEART_MAX -> "추가 체력: +" + getAngelHeartProgress(playerUuid) + " / +" + AngelHeartService.MAX_BONUS_HEARTS + "칸";
 			case ACH_ALL_LEGEND -> {
 				Set<String> unlocked = getUnlockedKeys(playerUuid);
 				long done = REQUIRED_FOR_LEGEND.stream().filter(unlocked::contains).count();
@@ -916,6 +922,32 @@ public final class AchievementService {
 		if (playerUuid == null) return;
 		if (getStat(playerUuid, STAT_PVP_KILLSTREAK) > 0L) {
 			setStat(playerUuid, STAT_PVP_KILLSTREAK, 0L);
+		}
+	}
+
+	// Angel Heart capstone: use persisted bonus hearts, never temporary health effects.
+	private int getAngelHeartProgress(UUID playerUuid) {
+		if (playerUuid == null) return 0;
+		return db.inTransaction(conn -> {
+			try (PreparedStatement ps = conn.prepareStatement("SELECT bonus_hearts FROM player_angel_hearts WHERE uuid = ?")) {
+				ps.setString(1, playerUuid.toString());
+				try (ResultSet rs = ps.executeQuery()) {
+					return rs.next() ? Math.max(0, Math.min(AngelHeartService.MAX_BONUS_HEARTS, rs.getInt(1))) : 0;
+				}
+			}
+		});
+	}
+
+	public void checkAngelHeartMax(ServerPlayer player, int bonusHearts) {
+		if (player != null && bonusHearts >= AngelHeartService.MAX_BONUS_HEARTS
+			&& !getUnlockedKeys(player.getUUID()).contains(ACH_ANGEL_HEART_MAX)) {
+			unlock(player, ACH_ANGEL_HEART_MAX);
+		}
+	}
+
+	public void checkAngelHeartMaxCore(UUID playerUuid, String playerName) {
+		if (getAngelHeartProgress(playerUuid) >= AngelHeartService.MAX_BONUS_HEARTS) {
+			unlockCore(playerUuid, playerName, ACH_ANGEL_HEART_MAX);
 		}
 	}
 

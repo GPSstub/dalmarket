@@ -59,6 +59,7 @@ public final class TitleService {
 				{"netherite_beacon", "✦ 네더라이트 군주 ✦", "#F97316", 1},
 				{"wealth_10m", "✧ 황금제국의 지배자 ✧", "#FDE047", 1},
 				{"legend_master", "전설", "#FFD700", 1},
+				{"raphael_descent", "라파엘의 강림", "#FDE68A", 1},
 				{"fame_absolute", "✦ 절대자 ✦", "#FF2E63", 1},
 				{"fame_sword_saint", "✧ 검성 ✧", "#38BDF8", 1},
 				{"fame_sword_emperor", "✦ 검황 ✦", "#F59E0B", 1},

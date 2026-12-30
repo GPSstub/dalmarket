@@ -158,7 +158,7 @@ public final class InteractiveGui {
 			if (player instanceof ServerPlayer sp) {
 				if (slotIndex >= 0 && slotIndex < guiSlots) {
 					ClickHandler handler = handlers.get(slotIndex);
-					if (handler != null) {
+					if (handler != null && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)) {
 						UiTheme.playPrivateSound(sp, SoundEvents.UI_BUTTON_CLICK, 0.45f, 1.1f);
 						handler.onClick(sp, button, input);
 					}
@@ -172,3 +172,4 @@ public final class InteractiveGui {
 		}
 	}
 }
+

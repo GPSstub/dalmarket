@@ -122,19 +122,11 @@ public final class DalMarketCommands {
 						}))));
 		}
 
-		// /돈순위, /baltop
-		for (String alias : new String[]{"돈순위", "baltop"}) {
-			d.register(Commands.literal(alias).executes(ctx -> {
-				screens.openWealthRank(ctx.getSource().getPlayerOrException());
-				return 1;
-			}));
-		}
-
 		// /상점, /shop (+ /상점 테마)
 		for (String alias : new String[]{"상점", "shop"}) {
 			d.register(Commands.literal(alias)
 				.executes(ctx -> {
-					screens.openShop(ctx.getSource().getPlayerOrException(), MarketItem.Category.MINERAL, 0);
+					screens.openShopMenu(ctx.getSource().getPlayerOrException());
 					return 1;
 				})
 				.then(Commands.literal("테마").executes(ctx -> {
@@ -182,7 +174,7 @@ public final class DalMarketCommands {
 			}));
 		}
 		d.register(Commands.literal("우편함").executes(ctx -> {
-			screens.openMarket(ctx.getSource().getPlayerOrException(), DalMarketScreens.MarketTab.MAIL, 0);
+			screens.openMailMenu(ctx.getSource().getPlayerOrException());
 			return 1;
 		}));
 
@@ -207,7 +199,7 @@ public final class DalMarketCommands {
 		// /길드
 		d.register(Commands.literal("길드")
 			.executes(ctx -> {
-				screens.openGuild(ctx.getSource().getPlayerOrException());
+				screens.openGuildMenu(ctx.getSource().getPlayerOrException());
 				return 1;
 			})
 			.then(Commands.literal("생성")
@@ -455,7 +447,8 @@ public final class DalMarketCommands {
 		// /출석, /checkin, /퀘스트, /quest (Luna's Daily Check-In & Quests)
 		for (String alias : new String[]{"출석", "checkin", "퀘스트", "quest"}) {
 			d.register(Commands.literal(alias).executes(ctx -> {
-				screens.openDailyHub(ctx.getSource().getPlayerOrException());
+				if (alias.equals("출석") || alias.equals("checkin")) screens.openCheckIn(ctx.getSource().getPlayerOrException());
+				else screens.openDailyHub(ctx.getSource().getPlayerOrException());
 				return 1;
 			}));
 		}
@@ -596,7 +589,7 @@ public final class DalMarketCommands {
 		// /랭킹, /rank, /ranking (Hall of Fame 5-Tab Ranking GUI)
 		for (String alias : new String[]{"랭킹", "rank", "ranking"}) {
 			d.register(Commands.literal(alias).executes(ctx -> {
-				screens.openHallOfFame(ctx.getSource().getPlayerOrException(), DalMarketScreens.RankTab.WEALTH);
+				screens.openRankMenu(ctx.getSource().getPlayerOrException());
 				return 1;
 			}));
 		}
@@ -1131,3 +1124,4 @@ public final class DalMarketCommands {
 		}
 	}
 }
+

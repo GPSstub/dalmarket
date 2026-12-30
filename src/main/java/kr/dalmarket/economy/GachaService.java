@@ -17,21 +17,21 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Moonlight Gacha (달빛 뽑기):
  *  - 1 pull = 1,500 달빛 (or 1 free ticket), 5 pulls = 7,000 달빛
- *  - 500ms anti-spam cooldown, 40-pull hard pity for SSR
- *  - SecureRandom with 10,000 basis points (COMMON 55%, RARE 30%, EPIC 12%, SSR 3%)
+ *  - 500ms anti-spam cooldown, 90-pull hard pity for SSR
+ *  - SecureRandom with 10,000 basis points (COMMON 57.2%, RARE 30%, EPIC 12%, SSR 0.8%)
  *  - Atomic transaction writing item rewards to mail_box via AuctionService.insertMailInternal
  */
 public final class GachaService {
-	public static final long SINGLE_COST = 1_500L;
-	public static final long MULTI_COST = 7_000L;
-	public static final int PITY_HARD = 40;
+	public static final long SINGLE_COST = 30_000L;
+	public static final long MULTI_COST = 140_000L;
+	public static final int PITY_HARD = 90;
 	public static final long COOLDOWN_MS = 500L;
 
 	public enum Rarity {
-		COMMON("일반", 0xCBD5E1, 5500),
+		COMMON("일반", 0xCBD5E1, 5720),
 		RARE("희귀", 0x60A5FA, 3000),
 		EPIC("영웅", 0xC084FC, 1200),
-		SSR("전설 SSR", 0xFACC15, 300);
+		SSR("전설 SSR", 0xFACC15, 80);
 
 		public final String label;
 		public final int colorRgb;
@@ -101,7 +101,8 @@ public final class GachaService {
 		new PoolEntry(Rarity.SSR, "netherite_2", "네더라이트 주괴 x2", RewardKind.ITEM, "minecraft:netherite_ingot", 2, 0L),
 		new PoolEntry(Rarity.SSR, "nether_star_1", "네더의 별 x1", RewardKind.ITEM, "minecraft:nether_star", 1, 0L),
 		new PoolEntry(Rarity.SSR, "enchanted_gapple_2", "마법이 부여된 황금 사과 x2", RewardKind.ITEM, "minecraft:enchanted_golden_apple", 2, 0L),
-		new PoolEntry(Rarity.SSR, "title_moonlight", "칭호 [달빛의 축복]", RewardKind.TITLE, "moonlight_blessed", 1, 10_000L)
+		new PoolEntry(Rarity.SSR, "title_moonlight", "칭호 [달빛의 축복]", RewardKind.TITLE, "moonlight_blessed", 1, 10_000L),
+		new PoolEntry(Rarity.SSR, "angel_heart", "천사의 심장 x1", RewardKind.ITEM, "dalmarket:angel_heart", 1, 0L)
 	);
 
 	private final DatabaseManager db;
@@ -298,3 +299,4 @@ public final class GachaService {
 		return new GachaStats(0, 0, 0);
 	}
 }
+

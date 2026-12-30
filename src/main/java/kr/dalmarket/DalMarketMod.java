@@ -102,6 +102,7 @@ public class DalMarketMod implements ModInitializer {
 	private AngelHeartService angelHearts;
 	private AdminWebServer webAdmin;
 	private DalMarketScreens screens;
+	private kr.dalmarket.ui.LunaExtras extras;
 
 	private final Map<UUID, Long> joinAnnounceCooldowns = new ConcurrentHashMap<>();
 	private record DelayedJoinBanner(int triggerTick, Component banner) {}
@@ -150,6 +151,8 @@ public class DalMarketMod implements ModInitializer {
 				economy, market, auction, guilds, teams, friends, titles, settings, combat, teleport,
 				hud, chat, bounties, quests, gacha, sidebar, skills, achievements, permLevels
 			);
+			this.extras = new kr.dalmarket.ui.LunaExtras(db,auction);
+			this.screens.connectFeatures(vaults,trades,extras);
 		} catch (Exception e) {
 			throw new RuntimeException("Failed to initialize DalMarket 5.0 SQLite core", e);
 		}
@@ -349,6 +352,7 @@ public class DalMarketMod implements ModInitializer {
 					MinecraftServer server = victim.level().getServer();
 					ServerPlayer killerSp = server == null ? null : server.getPlayerList().getPlayer(killerUuid);
 					if (pvp.validPvp()) {
+						extras.recordPvp(killerUuid,killerName,victim.getUUID(),victim.getName().getString(),pvp.fameGained(),pvp.fameLost());
 						if (killerSp != null) {
 							killerSp.sendSystemMessage(Component.literal("⚔ [PvP 승리] 명성 +" + String.format("%,d", pvp.fameGained())
 								+ " (현재 명성: " + String.format("%,d", pvp.killerNewFame()) + ")").withStyle(ChatFormatting.GOLD));
@@ -481,3 +485,4 @@ public class DalMarketMod implements ModInitializer {
 		LOGGER.info("DalMarket (달빛상회) 5.0 initialized.");
 	}
 }
+

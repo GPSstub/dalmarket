@@ -27,7 +27,7 @@ AI_DIR = ROOT / "resourcepack" / "ai_assets"
 RP_DIR = ROOT / "resourcepack" / "src"
 OUT_ZIP = ROOT / "resourcepack" / "DalMarket-ResourcePack-26.3.zip"
 PREVIEW_DIR = ROOT / "resourcepack" / "previews"
-ARTIFACT_PREVIEW_DIR = BRAIN_DIR / "ui_previews"
+ARTIFACT_PREVIEW_DIR = ROOT / "resourcepack" / "review_previews"
 
 SCALE = 4          # 4x Retina HD
 SIDE_W = 80        # 80px left extension for anime mascot standing panel (320px HD)
@@ -49,6 +49,8 @@ def load_font(size: int, bold: bool = True):
     for c in candidates:
         if os.path.exists(c):
             return ImageFont.truetype(c, size)
+    for c in ["/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc" if bold else "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"]:
+        if os.path.exists(c): return ImageFont.truetype(c,size)
     return ImageFont.load_default()
 
 
@@ -475,7 +477,10 @@ def draw_wide_button(img: Image.Image, r0: int, c0: int, r1: int, c1: int,
     img.alpha_composite(layer)
 
     d_text = ImageDraw.Draw(img)
-    if hero:
+    if icon is None:
+        f_title = load_font(16 if bw < 100 else 18, bold=True)
+        d_text.text((x0 + bw // 2, y0 + bh // 2), title, anchor="mm", font=f_title, fill=(255,252,255,255))
+    elif hero:
         ic_sz = 68
         ic = icon.resize((ic_sz, ic_sz), Image.Resampling.LANCZOS)
         img.alpha_composite(ic, (x0 + (bw - ic_sz) // 2, y0 + 10))
@@ -519,26 +524,15 @@ def draw_tab_pill(img: Image.Image, r: int, c: int, label: str, accent=(248, 198
 # 9 Subculture / Anime RPG HD Screens
 # ---------------------------------------------------------------------------
 def build_anime_hub(mascot, icons):
-    img = create_anime_base_container(mascot, 6, accent_rgb=(244, 168, 212),
-                                      dialogue="어서 오세요! 달빛상회에 오신 걸 환영해요 ★", seed=1)
-    draw_wide_button(img, 0, 0, 0, 2, icons["icon_wallet"], "내 지갑 · 순위", "잔액 & 부자 TOP", accent=(253, 224, 148), fill_rgb=(54, 42, 74))
-    draw_wide_button(img, 0, 3, 0, 5, icons["icon_rank"], "손 아이템 판매", "시세 즉시 매각", accent=(110, 231, 183), fill_rgb=(32, 54, 68))
-    draw_wide_button(img, 0, 6, 0, 8, icons["icon_mail"], "안전 우편함", "구매 · 낙찰 수령", accent=(125, 211, 252), fill_rgb=(34, 46, 82))
-
-    draw_wide_button(img, 1, 0, 2, 2, icons["icon_shop"], "변동시세 상점", "실시간 수요·공급 거래", accent=(253, 216, 146), fill_rgb=(52, 40, 78), hero=True)
-    draw_wide_button(img, 1, 3, 2, 5, icons["icon_auction"], "경매장 · 유저상점", "유저 간 자유 거래소", accent=(216, 180, 254), fill_rgb=(50, 36, 84), hero=True)
-    draw_wide_button(img, 1, 6, 2, 8, icons["icon_guild"], "길드 관리", "금고 · 레벨 · 기사소환", accent=(147, 197, 253), fill_rgb=(36, 44, 86), hero=True)
-
-    draw_wide_button(img, 3, 0, 3, 2, icons["icon_team"], "팀 (파티)", "8인 좌표 공유", accent=(103, 232, 249), fill_rgb=(32, 50, 80))
-    draw_wide_button(img, 3, 3, 3, 5, icons["icon_friend"], "친구 관리", "요청 · 즉시 TPA", accent=(249, 168, 212), fill_rgb=(66, 36, 68))
-    draw_wide_button(img, 3, 6, 3, 8, icons["icon_tpa"], "홈 & TPA", "빠른 텔레포트", accent=(196, 181, 253), fill_rgb=(46, 36, 82))
-
-    draw_wide_button(img, 4, 0, 4, 2, icons["icon_back"], "사망지 복귀", "/back 즉시 이동", accent=(216, 180, 254), fill_rgb=(48, 36, 80))
-    draw_wide_button(img, 4, 3, 4, 5, icons["icon_chat_all"], "채팅 채널", "전체 · 길드 · 팀", accent=(147, 197, 253), fill_rgb=(34, 46, 80))
-    draw_wide_button(img, 4, 6, 4, 8, icons["icon_settings"], "개인 HUD 설정", "HP바 · 테마 토글", accent=(226, 210, 248), fill_rgb=(42, 38, 74))
-
-    draw_wide_button(img, 5, 0, 5, 5, icons["icon_chat_team"], "채팅창 원클릭 채널 바 띄우기", "클릭만으로 전체·길드·팀 전환 ♪", accent=(244, 168, 212), fill_rgb=(46, 34, 74))
-    draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
+    img = create_anime_base_container(mascot, 6, accent_rgb=(158,190,239),dialogue="",seed=1)
+    cards=[
+      (0,0,1,4,"icon_rank","랭킹"),(2,0,3,4,"icon_shop","상점"),
+      (0,5,2,8,"icon_guild","길드"),(3,5,4,8,"icon_home","마이홈"),
+      (5,0,5,2,"icon_mail","우편"),(5,3,5,5,"icon_rank","출석"),(5,6,5,8,"icon_settings","설정")]
+    for r0,c0,r1,c1,ico,title in cards:
+        draw_wide_button(img,r0,c0,r1,c1,icons[ico],title,accent=(158,190,239),fill_rgb=(30,43,67),hero=r1>r0)
+    for c0,c1,label in [(0,1,"길드"),(2,2,"전체"),(3,4,"팀")]:
+        draw_wide_button(img,4,c0,4,c1,None,label,accent=(167,193,228),fill_rgb=(35,48,70))
     return img
 
 
@@ -681,31 +675,11 @@ def build_anime_confirm(mascot, icons):
     return img
 
 
-def build_anime_settings(mascot, icons):
-    img = create_anime_base_container(mascot, 6, accent_rgb=(244, 168, 212),
-                                      dialogue="원하는 대로 편하게 설정해 보세요 ♪", seed=8)
-    draw_wide_button(img, 1, 0, 1, 2, icons["icon_chat_all"], "전체 채팅", "모든 유저와 대화", accent=(226, 210, 248), fill_rgb=(42, 38, 76))
-    draw_wide_button(img, 1, 3, 1, 5, icons["icon_chat_guild"], "길드 채팅", "길드원 전용 채널", accent=(253, 216, 146), fill_rgb=(54, 42, 72))
-    draw_wide_button(img, 1, 6, 1, 8, icons["icon_chat_team"], "팀 채팅", "파티원 전용 채널", accent=(103, 232, 249), fill_rgb=(32, 50, 80))
-
-    for (c0, c1, title, sub, acc) in [
-        (0, 2, "공격 대상 HP바", "타격 시 상단 표시", (249, 168, 212)),
-        (3, 5, "HD 리소스팩 UI", "서브컬처 UI 테마", (253, 216, 146)),
-        (6, 8, "거래소 알림", "판매 · 낙찰 알림", (110, 231, 183)),
-    ]:
-        x0, y0, x1, y1 = slot_rect(2, c0, 3, c1, pad=6)
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        d = ImageDraw.Draw(layer)
-        d.rounded_rectangle([x0, y0, x1, y1], radius=15, fill=(38, 32, 72, 215), outline=(*acc, 185), width=2)
-        f1, f2 = load_font(18, bold=True), load_font(13, bold=False)
-        b1, b2 = d.textbbox((0, 0), title, font=f1), d.textbbox((0, 0), sub, font=f2)
-        d.text((x0 + (x1 - x0 - (b1[2] - b1[0])) // 2, y0 + 14), title, font=f1, fill=(255, 252, 255, 255))
-        d.text((x0 + (x1 - x0 - (b2[2] - b2[0])) // 2, y0 + 40), sub, font=f2, fill=(216, 204, 240, 240))
-        img.alpha_composite(layer)
-
-    draw_wide_button(img, 5, 0, 5, 1, icons["icon_return"], "메뉴", accent=(125, 211, 252), fill_rgb=(34, 46, 80))
-    draw_wide_button(img, 5, 2, 5, 6, icons["icon_chat_all"], "채팅창 원클릭 전환 바 출력", accent=(248, 198, 224), fill_rgb=(50, 36, 76))
-    draw_wide_button(img, 5, 7, 5, 8, icons["icon_close"], "닫기", accent=(251, 113, 133), fill_rgb=(68, 30, 52))
+def build_anime_settings(mascot,icons):
+    img=create_anime_base_container(mascot,6,accent_rgb=(158,190,239),dialogue="",seed=8)
+    for row,title,icon in [(1,"공격 대상 HP바","icon_rank"),(2,"거래소 알림","icon_auction"),(3,"사이드바 HUD","icon_settings")]:
+        draw_wide_button(img,row,0,row,8,icons[icon],title,accent=(158,190,239),fill_rgb=(30,43,67))
+    draw_wide_button(img,5,0,5,0,None,"뒤로",accent=(158,190,239),fill_rgb=(30,43,67))
     return img
 
 
@@ -977,6 +951,25 @@ def build_anime_gacha(mascot, icons):
     return img
 
 
+def luna_cards(mascot,icons,cards,seed):
+    img=create_anime_base_container(mascot,6,accent_rgb=(158,190,239),dialogue="",seed=seed)
+    for r0,c0,r1,c1,icon,label in cards:
+        draw_wide_button(img,r0,c0,r1,c1,icons.get(icon),label,accent=(158,190,239),fill_rgb=(30,43,67),hero=r1>r0)
+    return img
+
+def build_luna_shop(mascot,icons):
+    return luna_cards(mascot,icons,[(1,0,3,2,"icon_shop","일반"),(1,3,3,5,"icon_usershop","유저"),(1,6,3,8,"icon_auction","경매"),(4,0,4,8,"icon_wallet","거래"),(5,3,5,5,"icon_rank","루나 뽑기")],21)
+
+def build_luna_rank(mascot,icons):
+    return luna_cards(mascot,icons,[(0,0,1,4,"icon_guild","길드"),(0,5,1,8,"icon_summon","명성"),(2,0,3,4,"icon_rank","레벨"),(2,5,3,8,"icon_accept","출석")],22)
+
+def build_luna_home(mascot,icons):
+    cards=[]
+    for i,(ico,label) in enumerate([("icon_rank","레벨·스킬"),("icon_accept","업적"),("icon_rank","칭호"),("icon_vault","개인 창고"),("icon_tpa","홈·이동"),("icon_friend","친구·팀"),("icon_rank","퀘스트"),("icon_summon","전투 기록"),("icon_wallet","송금")]):
+        row=1+i//3;c=(i%3)*3;cards.append((row,c,row,c+2,ico,label))
+    return luna_cards(mascot,icons,cards,23)
+
+
 def build_hp_segment(kind: str) -> Image.Image:
     """Crisp 4x HD RPG HP bar segment (full / half / empty / left cap / right cap)."""
     if kind in ("left", "right"):
@@ -1073,6 +1066,9 @@ def build_hd_resource_pack():
         ("gui_trade", 0xE390, 6, build_anime_trade),
         ("gui_vault", 0xE3A0, 6, build_anime_vault),
         ("gui_gacha", 0xE3B0, 6, build_anime_gacha),
+        ("gui_luna_shop",0xE3C0,6,build_luna_shop),
+        ("gui_luna_rank",0xE3D0,6,build_luna_rank),
+        ("gui_luna_home",0xE3E0,6,build_luna_home),
     ]
 
     font_providers = [{
@@ -1225,7 +1221,10 @@ def render_anime_previews(gui_images, icons):
         copy_to_artifact = False
 
     specs = [
-        ("preview_hub.png", "gui_hub", "★ 달빛상회 통합 메뉴", {}),
+        ("preview_hub.png", "gui_hub", "루나 야생", {}),
+        ("preview_luna_shop.png","gui_luna_shop","달빛상회",{}),
+        ("preview_luna_rank.png","gui_luna_rank","명예의 전당",{}),
+        ("preview_luna_home.png","gui_luna_home","마이홈",{}),
         ("preview_shop.png", "gui_shop", "★ 변동시세 상점 · 광물", {
             0: icons["icon_wallet"], 2: icons["icon_shop"], 3: icons["icon_usershop"],
             4: icons["icon_home"], 5: icons["icon_summon"], 6: icons["icon_rank"], 8: icons["icon_trend_up"],
@@ -1293,3 +1292,4 @@ def render_anime_previews(gui_images, icons):
 
 if __name__ == "__main__":
     build_hd_resource_pack()
+

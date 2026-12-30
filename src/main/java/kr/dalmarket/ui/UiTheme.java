@@ -50,6 +50,9 @@ public final class UiTheme {
 	public static final String GUI_TRADE = tiledGui(0xE390, 4);
 	public static final String GUI_VAULT = tiledGui(0xE3A0, 4);
 	public static final String GUI_GACHA = tiledGui(0xE3B0, 4);
+	public static final String GUI_LUNA_SHOP = tiledGui(0xE3C0,4);
+	public static final String GUI_LUNA_RANK = tiledGui(0xE3D0,4);
+	public static final String GUI_LUNA_HOME = tiledGui(0xE3E0,4);
 
 	private static String tiledGui(int baseCodePoint, int tileRows) {
 		StringBuilder sb = new StringBuilder();
@@ -334,3 +337,4 @@ public final class UiTheme {
 		playPrivateSound(player, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch);
 	}
 }
+

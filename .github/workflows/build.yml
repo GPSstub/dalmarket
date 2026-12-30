@@ -21,6 +21,12 @@ jobs:
           distribution: 'microsoft'
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
+      - name: generate matching resource pack
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          python -m pip install pillow
+          python tools/build_resourcepack_hd.py
       - name: build
         run: ./gradlew build
       - name: capture build artifacts
@@ -28,3 +34,12 @@ jobs:
         with:
           name: Artifacts
           path: build/libs/
+
+      - name: capture resource pack and previews
+        uses: actions/upload-artifact@v7
+        with:
+          name: Luna-ResourcePack
+          path: |
+            resourcepack/DalMarket-ResourcePack-26.3.zip
+            resourcepack/DalMarket-ResourcePack-26.3.sha1.txt
+            resourcepack/previews/

@@ -439,6 +439,36 @@ public final class DatabaseManager implements AutoCloseable {
 				);
 			""");
 
+			try { st.execute("ALTER TABLE bounty_contributions ADD COLUMN issuer_guild TEXT"); } catch (SQLException ignored) {}
+			st.execute("""
+				CREATE TABLE IF NOT EXISTS luna_pvp_history (
+				  id INTEGER PRIMARY KEY AUTOINCREMENT, player_uuid TEXT NOT NULL, opponent TEXT NOT NULL, won INTEGER NOT NULL, fame_delta INTEGER NOT NULL, at INTEGER NOT NULL
+				)
+			""");
+			st.execute("""
+				CREATE TABLE IF NOT EXISTS luna_guild_options (
+				  guild_id INTEGER PRIMARY KEY, open_join INTEGER NOT NULL DEFAULT 0, withdraw_role TEXT NOT NULL DEFAULT 'MEMBER',
+				  FOREIGN KEY(guild_id) REFERENCES guilds(id) ON DELETE CASCADE
+				)
+			""");
+			st.execute("""
+				CREATE TABLE IF NOT EXISTS luna_guild_requests (
+				  guild_id INTEGER NOT NULL, player_uuid TEXT NOT NULL, player_name TEXT NOT NULL, at INTEGER NOT NULL,
+				  PRIMARY KEY(guild_id,player_uuid), FOREIGN KEY(guild_id) REFERENCES guilds(id) ON DELETE CASCADE
+				)
+			""");
+			st.execute("""
+				CREATE TABLE IF NOT EXISTS luna_guild_items (
+				  guild_id INTEGER NOT NULL, slot INTEGER NOT NULL, item_id TEXT NOT NULL, item_name TEXT NOT NULL, item_count INTEGER NOT NULL, snbt TEXT NOT NULL,
+				  PRIMARY KEY(guild_id,slot), FOREIGN KEY(guild_id) REFERENCES guilds(id) ON DELETE CASCADE
+				)
+			""");
+			st.execute("""
+				CREATE TABLE IF NOT EXISTS luna_guild_item_log(
+				  id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, item_name TEXT NOT NULL, item_count INTEGER NOT NULL, at INTEGER NOT NULL
+				)
+			""");
+			st.execute("CREATE INDEX IF NOT EXISTS idx_luna_pvp_owner ON luna_pvp_history(player_uuid, id DESC)");
 			st.execute("CREATE INDEX IF NOT EXISTS idx_listings_status ON listings(status, listing_type);");
 			st.execute("CREATE INDEX IF NOT EXISTS idx_mail_owner ON mail_box(owner_uuid, claimed);");
 			st.execute("CREATE INDEX IF NOT EXISTS idx_guild_members_gid ON guild_members(guild_id);");
@@ -509,3 +539,4 @@ public final class DatabaseManager implements AutoCloseable {
 		}
 	}
 }
+

@@ -154,6 +154,17 @@ public final class DynamicMarketService {
 		return new MarketItem.Quote(item, buy, sell, pct, trend, soldToday);
 	}
 
+	public long estimateTrade(UUID uuid, MarketItem item,int count,boolean buy){
+		if(count<=0) return 0;
+		return db.inTransaction(conn -> {
+			int rem=Math.min(count,10_000);
+			if(!buy)rem=Math.min(rem,Math.max(0,item.dailySellLimit()-getDailySoldInternal(conn,uuid,item.key())));
+			double price=getCurrentPriceInternal(conn,item);long total=0;
+			while(rem>0){int chunk=Math.min(64,rem);long unit=Math.max(1,Math.round(price*(buy?1:SELL_SPREAD_RATIO)));total=Math.addExact(total,Math.multiplyExact(unit,chunk));price=clamp(price*(1+(buy?1:-1)*item.volatility()*chunk),item.minPrice(),item.maxPrice());rem-=chunk;}
+			return total;
+		});
+	}
+
 	public static final int MAX_BULK_COUNT = 10_000;
 
 	/**
@@ -331,3 +342,4 @@ public final class DynamicMarketService {
 		return Math.max(min, Math.min(max, v));
 	}
 }
+

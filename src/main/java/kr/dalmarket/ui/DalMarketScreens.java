@@ -266,7 +266,7 @@ public final class DalMarketScreens {
 		int today=ci.nextDayIndex();
 		for(int i=0;i<7;i++){
 			boolean done=(i+1<today)||(ci.checkedInToday()&&i+1==today);
-			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
+			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,i==6?List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1),UiTheme.line("무료 뽑기 티켓 1장 + 루나의 단골 칭호",0xF6D986)):List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
 		}
 		card(gui,3,2,4,6,ci.checkedInToday()?Items.EMERALD:Items.CLOCK,ci.checkedInToday()?"오늘 출석 완료":"오늘 출석하기",q->{var r=quests.checkIn(q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());sidebar.refreshNow(q);openCheckIn(q);});
 		back(gui,this::openHub);gui.open(p);
@@ -1616,21 +1616,25 @@ public final class DalMarketScreens {
 	// =========================================================================
 	public void openAchievements(ServerPlayer player, int page) {
 		boolean rp = rp(player);
-		List<AchievementService.AchievementDef> all = achievements.listAll();
+		List<AchievementService.AchievementDef> all = achievements.listAll().stream().filter(d->!d.key().equals(AchievementService.ACH_ALL_LEGEND)).toList();
 		Set<String> unlocked = achievements.getUnlockedKeys(player.getUUID());
+		long completed=all.stream().filter(d->unlocked.contains(d.key())).count();
 		int perPage = 28;
 		int maxPage = Math.max(0, (all.size() - 1) / perPage);
 		int safePage = Math.max(0, Math.min(page, maxPage));
 		int start = safePage * perPage;
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "달빛상회 업적 (" + unlocked.size() + "/" + all.size() + ")", rp))
+		InteractiveGui gui = panel("달빛상회 업적 (" + completed + "/" + all.size() + ")")
 			.withKey("achievements_" + safePage);
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_rank", "내 업적 달성 현황", 0xFACC15, List.of(
-			UiTheme.kvLine("달성 업적", unlocked.size() + " / " + all.size() + "개", 0x4ADE80),
+			UiTheme.kvLine("달성 업적", completed + " / " + all.size() + "개", 0x4ADE80),
 			UiTheme.line("전설 업적을 달성하면 전용 화려한 칭호와", 0xCBD5E1),
 			UiTheme.line("서버 전체 접속 알림 효과를 획득할 수 있습니다!", 0xF472B6)
 		), rp, Items.NETHER_STAR));
+
+		boolean legend=unlocked.contains(AchievementService.ACH_ALL_LEGEND);
+		gui.setDisplay(4,named(Items.NETHER_STAR,legend?"전설 · 달성 완료":"전설 · 최종 업적",0xF6D986,List.of(UiTheme.line("기존 전설 조건 12개 모두 달성",0xCBD5E1))));
 
 		for (int i = 0; i < perPage && start + i < all.size(); i++) {
 			AchievementService.AchievementDef def = all.get(start + i);
@@ -1670,7 +1674,7 @@ public final class DalMarketScreens {
 			gui.setDisplay(slot, card);
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("통합 메뉴로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openHub(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("마이홈으로", 0x5EEAD4, List.of(), false, Items.ARROW), (p, b, i) -> openMyHome(p));
 		if (safePage > 0) {
 			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openAchievements(p, safePage - 1));
@@ -1679,7 +1683,7 @@ public final class DalMarketScreens {
 			gui.setButton(50, UiTheme.iconButton("icon_next", "다음 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openAchievements(p, safePage + 1));
 		}
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
+		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), false, Items.BARRIER), (p, b, i) -> p.closeContainer());
 		gui.openOrRefresh(player);
 	}
 

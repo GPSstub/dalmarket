@@ -2,6 +2,17 @@ package kr.dalmarket.economy;
 
 import kr.dalmarket.db.DatabaseManager;
 import kr.dalmarket.social.TitleService;
+import kr.dalmarket.ui.ItemCodecHelper;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.Unit;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import java.util.function.IntUnaryOperator;
 
 import java.security.SecureRandom;
 import java.sql.Connection;
@@ -16,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Moonlight Gacha (달빛 뽑기):
- *  - 1 pull = 1,500 달빛 (or 1 free ticket), 5 pulls = 7,000 달빛
+ *  - 1 pull = 30,000 달빛 (or 1 free ticket), 5 pulls = 140,000 달빛
  *  - 500ms anti-spam cooldown, 90-pull hard pity for SSR
  *  - SecureRandom with 10,000 basis points (COMMON 57.2%, RARE 30%, EPIC 12%, SSR 0.8%)
  *  - Atomic transaction writing item rewards to mail_box via AuctionService.insertMailInternal
@@ -44,7 +55,8 @@ public final class GachaService {
 		}
 	}
 
-	private enum RewardKind { MONEY, ITEM, TITLE }
+	private enum RewardKind { MONEY, ITEM, TITLE, SET }
+	public static final int EXECUTION_SET_BASIS_POINTS = 1; // 0.01% on EVERY pull, including pity
 
 	private record PoolEntry(
 		Rarity rarity,
@@ -62,11 +74,13 @@ public final class GachaService {
 		Rarity rarity,
 		String key,
 		String label,
-		long mailId,
+		List<Long> mailIds,
 		long moneyAwarded,
 		boolean duplicateTitleCashback,
 		boolean pityTriggered
-	) {}
+	) {
+		public long mailId() { return mailIds.isEmpty() ? -1L : mailIds.getFirst(); }
+	}
 
 	public record PullOutcome(boolean success, String message, List<PullEntry> entries, GachaStats stats, boolean usedTicket) {}
 
@@ -99,20 +113,49 @@ public final class GachaService {
 	private static final List<PoolEntry> SSR_POOL = List.of(
 		new PoolEntry(Rarity.SSR, "money_15000", "15,000 달빛 잭팟", RewardKind.MONEY, null, 0, 15_000L),
 		new PoolEntry(Rarity.SSR, "netherite_2", "네더라이트 주괴 x2", RewardKind.ITEM, "minecraft:netherite_ingot", 2, 0L),
-		new PoolEntry(Rarity.SSR, "nether_star_1", "네더의 별 x1", RewardKind.ITEM, "minecraft:nether_star", 1, 0L),
 		new PoolEntry(Rarity.SSR, "enchanted_gapple_2", "마법이 부여된 황금 사과 x2", RewardKind.ITEM, "minecraft:enchanted_golden_apple", 2, 0L),
 		new PoolEntry(Rarity.SSR, "title_moonlight", "칭호 [달빛의 축복]", RewardKind.TITLE, "moonlight_blessed", 1, 10_000L),
 		new PoolEntry(Rarity.SSR, "angel_heart", "천사의 심장 x1", RewardKind.ITEM, "dalmarket:angel_heart", 1, 0L)
 	);
 
+	private static final PoolEntry EXECUTION_SET = new PoolEntry(Rarity.SSR, "execution_set", "척살 세트", RewardKind.SET, null, 4, 0L);
+	private static final List<String> EXECUTION_PIECES = List.of("helmet","chestplate","leggings","boots");
+	private static final List<String> EXECUTION_NAMES = List.of("척살의 투구","척살의 흉갑","척살의 레깅스","척살의 부츠");
+
+	static boolean isExecutionSetRoll(int roll) { return roll >= 0 && roll < EXECUTION_SET_BASIS_POINTS; }
+
+	private static String encodeExecutionPiece(String id, String name, HolderLookup.Provider registries) {
+		if (registries == null) {
+			// Deterministic headless representation used by DB-only tests; game path uses actual ItemStack codec.
+			return "{id:\"" + id + "\",count:1,components:{\"minecraft:unbreakable\":{},\"minecraft:enchantments\":{\"minecraft:protection\":10,\"minecraft:fire_protection\":10,\"minecraft:blast_protection\":10,\"minecraft:projectile_protection\":10}}}";
+		}
+		ItemStack stack = new ItemStack(ItemCodecHelper.resolveItem(id));
+		stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		stack.set(DataComponents.CUSTOM_NAME, Component.literal(name).withStyle(Style.EMPTY.withColor(0xB91C1C).withItalic(false).withBold(true)));
+		var lookup = registries.lookupOrThrow(Registries.ENCHANTMENT);
+		EnchantmentHelper.updateEnchantments(stack, mutable -> {
+			for (var key : List.of(Enchantments.PROTECTION, Enchantments.FIRE_PROTECTION,
+				Enchantments.BLAST_PROTECTION, Enchantments.PROJECTILE_PROTECTION)) {
+				mutable.set(lookup.getOrThrow(key), 10);
+			}
+		});
+		String snbt = ItemCodecHelper.encode(stack, registries);
+		if (snbt.equals("{}")) throw new IllegalStateException("Unable to encode execution set: " + id);
+		return snbt;
+	}
+
 	private final DatabaseManager db;
 	private final EconomyService economy;
 	private final AuctionService auction;
 	private final TitleService titles;
-	private final SecureRandom rng = new SecureRandom();
+	private final IntUnaryOperator rng;
 	private final Map<UUID, Long> cooldowns = new ConcurrentHashMap<>();
 
 	public GachaService(DatabaseManager db, EconomyService economy, AuctionService auction, TitleService titles) {
+		this(db, economy, auction, titles, new SecureRandom()::nextInt);
+	}
+	GachaService(DatabaseManager db, EconomyService economy, AuctionService auction, TitleService titles, IntUnaryOperator rng) {
+		this.rng = rng;
 		this.db = db;
 		this.economy = economy;
 		this.auction = auction;
@@ -149,6 +192,10 @@ public final class GachaService {
 	}
 
 	public PullOutcome pull(UUID uuid, String name, int count, boolean useTicketIfAvailable) {
+		return pull(uuid,name,count,useTicketIfAvailable,null);
+	}
+
+	public PullOutcome pull(UUID uuid, String name, int count, boolean useTicketIfAvailable, HolderLookup.Provider registries) {
 		if (count != 1 && count != 5) {
 			return new PullOutcome(false, "1회 또는 5회 뽑기만 가능합니다.", List.of(), getStats(uuid), false);
 		}
@@ -183,6 +230,7 @@ public final class GachaService {
 			for (int i = 0; i < count; i++) {
 				pity++;
 				total++;
+				int roll = rng.applyAsInt(10_000);
 				boolean pityTriggered = false;
 				Rarity rarity;
 				if (pity >= PITY_HARD) {
@@ -190,7 +238,6 @@ public final class GachaService {
 					pity = 0;
 					pityTriggered = true;
 				} else {
-					int roll = rng.nextInt(10_000);
 					if (roll < Rarity.SSR.basisPoints) {
 						rarity = Rarity.SSR;
 						pity = 0;
@@ -204,9 +251,9 @@ public final class GachaService {
 				}
 
 				List<PoolEntry> pool = poolFor(rarity);
-				PoolEntry pick = pool.get(rng.nextInt(pool.size()));
+				PoolEntry pick = isExecutionSetRoll(roll) ? EXECUTION_SET : pool.get(rng.applyAsInt(pool.size()));
 
-				long mailId = -1L;
+				List<Long> mailIds = new ArrayList<>();
 				long moneyAwarded = 0L;
 				boolean dupTitle = false;
 				String displayLabel = pick.label();
@@ -227,12 +274,20 @@ public final class GachaService {
 							dupTitle = true;
 							displayLabel = pick.label() + " (중복 환급 " + EconomyService.formatMoney(pick.moneyOrCashback()) + ")";
 						} else {
-							titles.grantTitleInternal(conn, uuid, pick.itemOrTitleId(), false);
+							if (!titles.grantTitleInternal(conn, uuid, pick.itemOrTitleId(), false)) throw new SQLException("Missing gacha reward title: " + pick.itemOrTitleId());
 						}
 					}
 					case ITEM -> {
-						mailId = auction.insertMailInternal(conn, uuid, pick.itemOrTitleId(), pick.label(), pick.count(),
-							"{}", "달빛 뽑기 보상 (" + rarity.label + ")");
+						mailIds.add(auction.insertMailInternal(conn, uuid, pick.itemOrTitleId(), pick.label(), pick.count(),
+							"{}", "달빛 뽑기 보상 (" + rarity.label + ")"));
+					}
+					case SET -> {
+						for (int piece = 0; piece < EXECUTION_PIECES.size(); piece++) {
+							String id = "minecraft:netherite_" + EXECUTION_PIECES.get(piece);
+							String nameOfPiece = EXECUTION_NAMES.get(piece);
+							mailIds.add(auction.insertMailInternal(conn, uuid, id, nameOfPiece, 1,
+								encodeExecutionPiece(id, nameOfPiece, registries), "달빛 뽑기 보상 (척살 세트)"));
+						}
 					}
 				}
 
@@ -248,7 +303,7 @@ public final class GachaService {
 					hist.executeUpdate();
 				}
 
-				results.add(new PullEntry(rarity, pick.key(), displayLabel, mailId, moneyAwarded, dupTitle, pityTriggered));
+				results.add(new PullEntry(rarity, pick.key(), displayLabel, List.copyOf(mailIds), moneyAwarded, dupTitle, pityTriggered));
 			}
 
 			try (PreparedStatement up = conn.prepareStatement("""

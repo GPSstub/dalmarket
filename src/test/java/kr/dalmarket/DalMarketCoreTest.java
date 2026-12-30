@@ -622,7 +622,7 @@ class DalMarketCoreTest {
 		assertEquals(5, multi.entries().size());
 		assertFalse(multi.usedTicket());
 		// Verify mailbox delivery for any ITEM rewards
-		long mailRewards = multi.entries().stream().filter(e -> e.mailId() > 0).count();
+		long mailRewards = multi.entries().stream().mapToLong(e -> e.mailIds().size()).sum();
 		assertEquals(mailRewards, auction.getUnclaimedMail(whale).size());
 
 		// 3. Free ticket usage (0 money deducted) + 90-pull hard SSR pity guarantee

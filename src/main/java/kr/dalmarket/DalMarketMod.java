@@ -173,7 +173,7 @@ public class DalMarketMod implements ModInitializer {
 			quests.pruneOldQuests(7);
 			guilds.pruneExpiredBuffs();
 			webAdmin.start(server);
-			LOGGER.info("DalMarket (달빛상회) 6.0.2 ready on Minecraft 26.3!");
+			LOGGER.info("DalMarket (달빛상회) 6.0.3 ready on Minecraft 26.3!");
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			// Safe shutdown order: cancel trades -> flush open vaults -> stop web admin -> close SQLite DB
@@ -511,7 +511,7 @@ public class DalMarketMod implements ModInitializer {
 			}
 		});
 
-		LOGGER.info("DalMarket (달빛상회) 6.0.2 initialized.");
+		LOGGER.info("DalMarket (달빛상회) 6.0.3 initialized.");
 	}
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DalMarket 6.0.2 (달빛상회) 4x Retina HD Subculture / Anime RPG Resource Pack Builder
+DalMarket 6.0.3 (달빛상회) 4x Retina HD Subculture / Anime RPG Resource Pack Builder
 Target: Minecraft 26.3 (Resource Pack Format 97 / [97, 0]..[97, 1])
 
 256x222 Extended Canvas (4x Retina HD: 1024x888, 3-row popup: 1024x672):
@@ -1052,7 +1052,7 @@ PANELS = {
     "directory": (GRID+[0,4,8,45,53], []),
     "storage": (list(range(48))+[49,53], []),
     "manage": ([11,13,15,45], [(3,2,3,6,"길드 탈퇴")]),
-    "leaderboard": ([0,19,22,25,30,39,45,49,53], tabs("길드","명성","레벨","출석")),
+    "leaderboard": ([19,22,25,45,46,47,49,51,53]+[r*9+c for r in (3,4) for c in range(1,8)], tabs("길드","명성","레벨","출석")),
     "quests": ([28,30,32,34], FOOT),
     "draw": confirm("뽑기 확정"),
     "bounties": (GRID+[0,8], []),
@@ -1074,7 +1074,15 @@ def panel_art(mascot, key):
         assert slot not in used and 0 <= slot < rows*9
         used.add(slot)
         r,c = divmod(slot,9)
-        draw_item_slot(img,(SIDE_W+7+c*18)*SCALE,(17+r*18)*SCALE)
+        accent = {19:(194,215,235),22:(247,213,133),25:(218,154,113)}.get(slot) if key=="leaderboard" else None
+        draw_item_slot(img,(SIDE_W+7+c*18)*SCALE,(17+r*18)*SCALE,accent=accent)
+    if key=="leaderboard":
+        # Clearly labeled podium above the item slots, with a gold first-place card.
+        for c,label,accent in [(0,"2위",(194,215,235)),(3,"1위",(247,213,133)),(6,"3위",(218,154,113))]:
+            draw_wide_button(img,1,c,1,c+2,None,label,accent=accent,fill_rgb=(20,31,50))
+        # Footer navigation and larger lower-rank grid align with the Java slots.
+        # No dynamic names are baked into the pack; names/values come from live item tooltips.
+
     for r,c,end,col,label in buttons:
         for y in range(r,end+1):
             for x in range(c,col+1):
@@ -1106,7 +1114,7 @@ def build_hd_resource_pack():
             "pack_format": 97,
             "min_format": [97, 0],
             "max_format": [97, 1],
-            "description": "§d✦ 달빛상회 (DalMarket 6.0.2 Anime HD) §f루나 마스코트 · 서브컬처 UI §8[MC 26.3]",
+            "description": "§d✦ 달빛상회 (DalMarket 6.0.3 Anime HD) §f루나 마스코트 · 서브컬처 UI §8[MC 26.3]",
         }
     }
     (RP_DIR / "pack.mcmeta").write_text(json.dumps(pack_meta, ensure_ascii=False, indent=2), encoding="utf-8")

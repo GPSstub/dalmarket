@@ -18,6 +18,11 @@ public final class TitleService {
 		"fame_absolute", "fame_sword_saint", "fame_sword_emperor"
 	);
 
+	private static final Set<String> AUTOMATIC_REWARD_KEYS = Set.of(
+		"luna_devotee", "starlight_collector", "moonlight_blessed", "warden_barehand",
+		"netherite_beacon", "wealth_10m", "legend_master", "raphael_descent", "warden_nemesis"
+	);
+
 	public record TitleDef(String key, String displayText, String colorHex, boolean joinAnnounce) {
 		public TitleDef(String key, String displayText, String colorHex) {
 			this(key, displayText, colorHex, false);
@@ -140,7 +145,14 @@ public final class TitleService {
 		if (RESERVED_FAME_KEYS.contains(key)) {
 			return new Result(false, "명성 시스템 전용 칭호는 삭제할 수 없습니다.");
 		}
+		if (AUTOMATIC_REWARD_KEYS.contains(key)) return new Result(false, "자동 획득 보상 칭호는 삭제할 수 없습니다.");
 		return db.inTransaction(conn -> {
+			try (PreparedStatement refs = conn.prepareStatement("SELECT 1 FROM achievements WHERE reward_title_key = ? LIMIT 1")) {
+				refs.setString(1, key);
+				try (ResultSet rs = refs.executeQuery()) {
+					if (rs.next()) return new Result(false, "업적 보상 연결을 먼저 해제해야 합니다.");
+				}
+			}
 			try (PreparedStatement ps = conn.prepareStatement("DELETE FROM titles WHERE title_key = ?")) {
 				ps.setString(1, key);
 				if (ps.executeUpdate() == 0) {

@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Intentionally does NOT modify vanilla sleep mechanics (no partial sleep).
  */
 public final class AfkAndWelcomeService {
+	public static final String DISCORD_URL = "https://discord.gg/ZNbres9dAs";
 	public static final long AFK_TIMEOUT_MS = 5L * 60L * 1000L; // 5 minutes
 	public static final long TOGGLE_COOLDOWN_MS = 10_000L;      // 10 seconds
 
@@ -98,8 +99,14 @@ public final class AfkAndWelcomeService {
 		lastActiveAt.put(uuid, System.currentTimeMillis());
 		lastPose.put(uuid, new PoseSnapshot(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
 
+		player.sendSystemMessage(Component.literal("✦ [루나] 공지와 업데이트 사항은 디스코드에 올라와요! ")
+			.withStyle(Style.EMPTY.withColor(0xCBD5E1))
+			.append(Component.literal(DISCORD_URL).withStyle(Style.EMPTY.withColor(0x67E8F9)
+				.withUnderlined(true).withClickEvent(new ClickEvent.OpenUrl(java.net.URI.create(DISCORD_URL))))));
 		if (claimWelcomeOnce(uuid)) {
 			grantWelcomeKit(player);
+			player.sendSystemMessage(Component.literal("✦ [루나] 마인리스트에서 서버를 추천하면 다이아몬드 방어구 + 도구 풀세트를 지급해요!")
+				.withStyle(Style.EMPTY.withColor(0x67E8F9)));
 		}
 	}
 

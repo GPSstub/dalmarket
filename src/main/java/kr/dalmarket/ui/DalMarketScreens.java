@@ -243,7 +243,7 @@ public final class DalMarketScreens {
 		mainCard(gui,0,5,1,8,Items.DIAMOND_SWORD,"명성",rp,q->openHallOfFame(q,RankTab.FAME));
 		mainCard(gui,2,0,3,4,Items.EXPERIENCE_BOTTLE,"레벨",rp,q->openHallOfFame(q,RankTab.LEVEL));
 		mainCard(gui,2,5,3,8,Items.CLOCK,"출석",rp,q->openHallOfFame(q,RankTab.CHECKIN));
-		back(gui,this::openHub);gui.open(p);
+		back(gui,this::openHub);btn(gui,53,Items.BARRIER,"닫기",ServerPlayer::closeContainer);gui.open(p);
 	}
 	public void openMyHome(ServerPlayer p){
 		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_LUNA_HOME,"마이홈",rp));
@@ -1077,29 +1077,74 @@ public final class DalMarketScreens {
 	}
  
 	private record RankLine(UUID uuid,String label,String value) {}
-	private void openLeaderboard(ServerPlayer p,RankTab tab,int page){
-		InteractiveGui gui=panel(p,UiTheme.PANEL_LEADERBOARD,"명예의 전당 · "+tab.label);
-		btn(gui,0,Items.ARROW,"뒤로",this::openRankMenu);
-		RankTab[] tabs=RankTab.values();for(int i=0;i<tabs.length;i++){var t=tabs[i];card(gui,0,1+i*2,0,2+i*2,t.iconItem,t.label,q->openLeaderboard(q,t,0));}
-		List<RankLine> lines=new ArrayList<>();
-		UUID self=p.getUUID();
-		switch(tab){
-			case GUILD -> { for(var e:guilds.getTopGuilds(10000))lines.add(new RankLine(null,e.name()+" ["+e.tag()+"]","Lv."+e.level()+" · "+e.memberCount()+"/21")); }
-			case FAME -> { for(var e:bounties.getTopFame(10000))lines.add(new RankLine(e.uuid(),e.name(),String.format("%,d",e.fame()))); }
-			case LEVEL -> { for(var e:permLevels.getTopLevels(10000))lines.add(new RankLine(e.uuid(),e.name(),"Lv."+e.level())); }
-			case CHECKIN -> { for(var e:quests.getTopCheckInStreaks(10000))lines.add(new RankLine(e.uuid(),e.name(),e.streak()+"일")); }
+	private static final int[] RANK_LIST_SLOTS = {28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+	private void openLeaderboard(ServerPlayer p, RankTab tab, int requestedPage) {
+		List<RankLine> lines = new ArrayList<>();
+		UUID self = p.getUUID();
+		switch(tab) {
+			case GUILD -> { for(var e:guilds.getTopGuilds(10000)) lines.add(new RankLine(null,e.name()+" ["+e.tag()+"]","Lv."+e.level()+" · "+e.memberCount()+"/21")); }
+			case FAME -> { for(var e:bounties.getTopFame(10000)) lines.add(new RankLine(e.uuid(),e.name(),String.format("%,d 명성",e.fame()))); }
+			case LEVEL -> { for(var e:permLevels.getTopLevels(10000)) lines.add(new RankLine(e.uuid(),e.name(),"Lv."+e.level()+" · XP "+String.format("%,d",e.xp()))); }
+			case CHECKIN -> { for(var e:quests.getTopCheckInStreaks(10000)) lines.add(new RankLine(e.uuid(),e.name(),e.streak()+"일 연속")); }
 		}
-		int[] order={1,0,2};for(int j=0;j<3;j++){int n=order[j];if(lines.size()<=n)continue;var e=lines.get(n);int slot=19+j*3;
-			gui.setDisplay(slot,e.uuid()==null?named(Items.SHIELD,"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))):head(e.uuid(),"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))));
+		int pages = Math.max(1, (Math.max(0, lines.size()-3)+RANK_LIST_SLOTS.length-1)/RANK_LIST_SLOTS.length);
+		int page = Math.max(0, Math.min(requestedPage, pages-1));
+		int selfRank = -1;
+		String myGuild = guilds.getGuildByPlayer(self).map(g->g.name()+" ["+g.tag()+"]").orElse("");
+		for(int i=0;i<lines.size();i++) {
+			var e=lines.get(i);
+			if(self.equals(e.uuid()) || (tab==RankTab.GUILD && e.label().equals(myGuild))) { selfRank=i; break; }
 		}
-		for(int j=0;j<2;j++){int n=3+page*2+j;if(n>=lines.size())continue;var e=lines.get(n);gui.setDisplay(30+j*9,e.uuid()==null?named(Items.SHIELD,"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))):head(e.uuid(),"#"+(n+1)+" "+e.label(),rankColor(n),List.of(UiTheme.line(e.value(),0xF6D986))));}
-		String rank="미등록";String value="";
-		String myGuild=guilds.getGuildByPlayer(self).map(g->g.name()+" ["+g.tag()+"]").orElse("");
-		for(int i=0;i<lines.size();i++){var e=lines.get(i);if(self.equals(e.uuid())||(tab==RankTab.GUILD&&e.label().equals(myGuild))){rank=(i+1)+"위";value=e.value();break;}}
-		gui.setDisplay(49,named(Items.PAPER,"내 순위: "+rank,0xF6D986,List.of(UiTheme.line(value,0xCBD5E1))));
-		if(page>0)btn(gui,45,Items.ARROW,"이전",q->openLeaderboard(q,tab,page-1));
-		if(3+(page+1)*2<lines.size())btn(gui,53,Items.ARROW,"다음",q->openLeaderboard(q,tab,page+1));
+		String ownText = selfRank >= 0 ? (selfRank+1)+"위" : "미등록";
+		InteractiveGui gui=panel(p,UiTheme.PANEL_LEADERBOARD,tab.label+" · "+(page+1)+"/"+pages+" · 내 "+ownText);
+		RankTab[] tabs=RankTab.values();
+		for(int i=0;i<tabs.length;i++) {
+			var t=tabs[i];
+			int col=1+i*2;
+			card(gui,0,col,0,col+1,t.iconItem,t.label+(t==tab?" (선택 중)":""),q->openLeaderboard(q,t,0));
+		}
+		// Podium is fixed on all pages, in silver/gold/bronze order.
+		int[] podium={1,0,2};
+		for(int j=0;j<podium.length;j++) {
+			int n=podium[j], slot=19+j*3;
+			if(n<lines.size()) addRankEntry(gui,slot,lines.get(n),n,selfRank==n);
+			else gui.setDisplay(slot,named(Items.PAPER,(n+1)+"위 · 기록 없음",0x94A3B8,List.of()));
+		}
+		for(int j=0;j<RANK_LIST_SLOTS.length;j++) {
+			int n=3+page*RANK_LIST_SLOTS.length+j;
+			if(n>=lines.size()) break;
+			addRankEntry(gui,RANK_LIST_SLOTS[j],lines.get(n),n,selfRank==n);
+		}
+		if(lines.isEmpty()) gui.setDisplay(31,named(Items.PAPER,"아직 등록된 순위가 없습니다",0xCBD5E1,List.of()));
+		btn(gui,45,Items.ARROW,"랭킹 메뉴로",this::openRankMenu);
+		btn(gui,46,Items.COMPASS,"통합 메뉴로",this::openHub);
+		if(page>0) btn(gui,47,Items.ARROW,"이전 페이지",q->openLeaderboard(q,tab,page-1));
+		if(page+1<pages) btn(gui,51,Items.ARROW,"다음 페이지",q->openLeaderboard(q,tab,page+1));
+		btn(gui,53,Items.BARRIER,"닫기",ServerPlayer::closeContainer);
+		final int mine = selfRank;
+		List<Component> selfLore = new ArrayList<>();
+		selfLore.add(UiTheme.line("전체 "+lines.size()+"명/팀 · 페이지 "+(page+1)+"/"+pages,0xCBD5E1));
+		if(mine>=0) {
+			selfLore.add(UiTheme.line(lines.get(mine).value(),0xF6D986));
+			selfLore.add(UiTheme.line("클릭하여 내 순위로 이동",0x5EEAD4));
+		}
+		ItemStack me=named(Items.PAPER,"내 순위: "+ownText,0xF6D986,selfLore);
+		if(mine>=0) gui.setButton(49,me,(q,b,in)->openLeaderboard(q,tab,mine<3?0:(mine-3)/RANK_LIST_SLOTS.length));
+		else gui.setDisplay(49,me);
 		gui.open(p);
+	}
+
+	private void addRankEntry(InteractiveGui gui,int slot,RankLine e,int index,boolean self) {
+		int color=rankColor(index);
+		List<Component> lore=new ArrayList<>();
+		lore.add(UiTheme.line(e.value(),0xF6D986));
+		if(e.uuid()!=null) titles.getEquippedTitle(e.uuid()).ifPresent(t->lore.add(UiTheme.line("칭호: "+t.displayText(),t.rgb())));
+		if(self) lore.add(UiTheme.line("★ 내 순위",0x5EEAD4));
+		lore.add(UiTheme.line("클릭: 채팅에 상세 순위 표시",0x94A3B8));
+		String label=(index+1)+"위 · "+e.label();
+		ItemStack stack=e.uuid()==null?named(Items.PAPER,label,color,lore):head(e.uuid(),label,color,lore);
+		if(index>=3 && index<64) stack.setCount(index+1);
+		gui.setButton(slot,stack,(q,b,in)->q.sendSystemMessage(Component.literal(label+" | "+e.value()).withStyle(Style.EMPTY.withColor(color))));
 	}
 
 	private static int rankColor(int idx) {
@@ -1992,7 +2037,8 @@ public final class DalMarketScreens {
 			UiTheme.line("■ 일반 (57.2%): 500달빛, 철x16, 금x8, 경험치병x8, 황금사과x2", 0xCBD5E1),
 			UiTheme.line("■ 희귀 (30%): 2,000달빛, 다이아x4, 에메랄드x16, 엔더진주x8", 0x60A5FA),
 			UiTheme.line("■ 영웅 (12%): 5,000달빛, 다이아x12, 토템, 셜커x2, [별빛수집가]", 0xC084FC),
-			UiTheme.line("■ 전설 SSR (0.8%): 15,000달빛, 네더라이트x2, 네더의별, 마법 황금사과 x2, [달빛의 축복], 천사의 심장", 0xFACC15)
+			UiTheme.line("■ 전설 SSR (0.8%): 15,000달빛, 네더라이트x2, 마법 황금사과 x2, [달빛의 축복], 천사의 심장", 0xFACC15),
+			UiTheme.line("★ 척살 세트 0.01% (보호 4종 Lv.10, 파괴 불가 네더라이트 4종)", 0xFACC15)
 		), rp, Items.BOOK));
 
 		List<Component> bannerLore = new ArrayList<>();
@@ -2071,7 +2117,7 @@ public final class DalMarketScreens {
 	}
 
 	public void executeGachaPull(ServerPlayer player, int count, boolean preferTicket, boolean reopenGui) {
-		var outcome = gacha.pull(player.getUUID(), player.getName().getString(), count, preferTicket);
+		var outcome = gacha.pull(player.getUUID(), player.getName().getString(), count, preferTicket, player.level().registryAccess());
 		if (!outcome.success()) {
 			player.sendSystemMessage(Component.literal("✖ " + outcome.message()).withStyle(ChatFormatting.RED));
 			if (reopenGui) openGacha(player);
@@ -2086,9 +2132,9 @@ public final class DalMarketScreens {
 			if (e.rarity() == GachaService.Rarity.EPIC) hitEpic = true;
 
 			// Deliver item reward from mail_box directly to inventory if free slot exists (zero dupe/loss!)
-			if (e.mailId() > 0) {
+			for (long mailId : e.mailIds()) {
 				if (player.getInventory().getFreeSlot() != -1) {
-					AuctionService.MailItem claimed = auction.claimMail(e.mailId(), player.getUUID());
+					AuctionService.MailItem claimed = auction.claimMail(mailId, player.getUUID());
 					if (claimed != null) {
 						ItemStack stack = ItemCodecHelper.decode(claimed.itemSnbt(), claimed.itemId(), claimed.itemCount(), player.level().registryAccess());
 						if (!player.getInventory().add(stack) && !stack.isEmpty()) {

@@ -9,7 +9,8 @@
     "AngelHeartConsumeMixin",
     "WardenNemesisEffectMixin",
     "DisplayInvoker",
-    "TextDisplayInvoker"
+    "TextDisplayInvoker",
+    "SupportBlockLogMixin"
   ],
   "injectors": {
     "defaultRequire": 1

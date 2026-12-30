@@ -1,0 +1,17 @@
+{
+  "commands": [],
+  "onlineCommands": [
+    "give @s minecraft:diamond_helmet 1",
+    "give @s minecraft:diamond_chestplate 1",
+    "give @s minecraft:diamond_leggings 1",
+    "give @s minecraft:diamond_boots 1",
+    "give @s minecraft:diamond_sword 1",
+    "give @s minecraft:diamond_pickaxe 1",
+    "give @s minecraft:diamond_axe 1",
+    "give @s minecraft:diamond_shovel 1",
+    "give @s minecraft:diamond_hoe 1",
+    "tellraw @s {\"text\":\"[루나] 추천 감사해요! 다이아몬드 방어구 + 도구 풀세트가 지급됐어요.\",\"color\":\"aqua\"}"
+  ],
+  "milestones": {},
+  "ignoreUnknown": false
+}

@@ -260,6 +260,7 @@ public final class AchievementService {
 		String desc = description == null ? "" : description.trim();
 		String rTitle = (rewardTitleKey == null || rewardTitleKey.isBlank() || rewardTitleKey.equalsIgnoreCase("none") || rewardTitleKey.equals("-"))
 			? null : rewardTitleKey.trim().toLowerCase();
+		if (rTitle != null && titles.getTitleDef(rTitle).isEmpty()) return new Result(false, "존재하지 않는 보상 칭호입니다: " + rTitle);
 		long money = Math.max(0L, rewardMoney);
 		String icon = (iconItem == null || iconItem.isBlank()) ? "minecraft:nether_star" : iconItem.trim();
 
@@ -526,7 +527,9 @@ public final class AchievementService {
 				}
 			}
 			if (def.rewardTitleKey() != null && !def.rewardTitleKey().isBlank()) {
-				titles.grantTitleInternal(conn, playerUuid, def.rewardTitleKey(), false);
+				if (!titles.grantTitleInternal(conn, playerUuid, def.rewardTitleKey(), false)) {
+					throw new java.sql.SQLException("Achievement reward title missing: " + def.rewardTitleKey());
+				}
 			}
 			return def;
 		});
@@ -706,17 +709,18 @@ public final class AchievementService {
 		return inst != null && inst.hasWardenNemesisEquipped(playerUuid);
 	}
 
+	/** Atomic headless Wither-drop check: exact 10%, no regrant or accidental equip. */
+	public boolean tryGrantWardenNemesisCore(UUID uuid, double roll) {
+		if (uuid == null || !Double.isFinite(roll) || roll < 0 || roll >= WARDEN_NEMESIS_WITHER_DROP_CHANCE) return false;
+		return db.inTransaction(conn -> {
+			if (titles.hasTitleInternal(conn, uuid, TITLE_WARDEN_NEMESIS)) return false;
+			return titles.grantTitleInternal(conn, uuid, TITLE_WARDEN_NEMESIS, false);
+		});
+	}
+
 	public boolean tryGrantWardenNemesisOnWitherKill(ServerPlayer killer) {
 		if (killer == null || killer.isCreative() || killer.isSpectator()) return false;
-		UUID uuid = killer.getUUID();
-		boolean alreadyOwned = titles.getOwnedTitles(uuid).stream()
-			.anyMatch(ot -> TITLE_WARDEN_NEMESIS.equals(ot.def().key()));
-		if (alreadyOwned) return false;
-		if (java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= WARDEN_NEMESIS_WITHER_DROP_CHANCE) {
-			return false;
-		}
-		var res = titles.grantTitle(uuid, TITLE_WARDEN_NEMESIS, false);
-		if (!res.success()) return false;
+		if (!tryGrantWardenNemesisCore(killer.getUUID(), java.util.concurrent.ThreadLocalRandom.current().nextDouble())) return false;
 		UiTheme.playPrivateSound(killer, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 0.9f, 1.15f);
 		killer.level().sendParticles(ParticleTypes.TOTEM_OF_UNDYING, killer.getX(), killer.getY() + 1.0, killer.getZ(), 35, 0.6, 0.7, 0.6, 0.15);
 		killer.sendSystemMessage(Component.literal("✦ [칭호 획득!] 위더 처치로 [워든 대항마] 칭호를 획득했습니다! (장착 시 어둠 면역 + 워든 피해 5배, /칭호 로 장착)")
@@ -785,6 +789,8 @@ public final class AchievementService {
 			clearWardenFight(warden.getUUID());
 			return;
 		}
+		// AFTER_DAMAGE is not guaranteed for fatal damage. Record the lethal hit as well.
+		recordWardenDamage(warden, source);
 		if (isWardenEligibleForBarehand(warden.getUUID(), killer.getUUID())) {
 			unlock(killer, ACH_WARDEN_BAREHAND);
 		}

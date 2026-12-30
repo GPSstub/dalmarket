@@ -73,6 +73,8 @@ public final class DynamicMarketService {
 		register(new MarketItem("deepslate_bricks", "minecraft:deepslate_bricks", "심층암 벽돌", MarketItem.Category.BUILD, 6, 2, 30, 0.003, 512));
 		register(new MarketItem("lantern", "minecraft:lantern", "랜턴", MarketItem.Category.BUILD, 18, 5, 75, 0.005, 192));
 
+		register(new MarketItem("obsidian", "minecraft:obsidian", "흑요석", MarketItem.Category.BUILD, 800, 200, 3200, 0.012, 96));
+
 		// MOB — Balanced for mob towers vs Nether fortress combat
 		register(new MarketItem("gunpowder", "minecraft:gunpowder", "화약", MarketItem.Category.MOB, 14, 4, 65, 0.004, 384));
 		register(new MarketItem("bone", "minecraft:bone", "뼈", MarketItem.Category.MOB, 6, 2, 30, 0.003, 512));
@@ -86,6 +88,7 @@ public final class DynamicMarketService {
 		register(new MarketItem("name_tag", "minecraft:name_tag", "이름표", MarketItem.Category.SPECIAL, 450, 120, 1800, 0.010, 48));
 		register(new MarketItem("totem_of_undying", "minecraft:totem_of_undying", "불사의 토템", MarketItem.Category.SPECIAL, 1800, 450, 7500, 0.016, 16));
 		register(new MarketItem("shulker_shell", "minecraft:shulker_shell", "셜커 껍데기", MarketItem.Category.SPECIAL, 2400, 700, 9500, 0.016, 24));
+		register(new MarketItem("end_crystal", "minecraft:end_crystal", "엔드 크리스탈", MarketItem.Category.SPECIAL, 3500, 900, 14000, 0.016, 24));
 		register(new MarketItem("nether_star", "minecraft:nether_star", "네더의 별", MarketItem.Category.SPECIAL, 12000, 3500, 45000, 0.022, 6));
 	}
 

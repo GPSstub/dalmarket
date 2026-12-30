@@ -81,6 +81,12 @@ final class AchievementRegressionTest {
 			assertTrue(titles.grantTitle(p1, AchievementService.TITLE_WARDEN_NEMESIS, true).success());
 			assertTrue(service.hasWardenNemesisEquipped(p1));
 			assertTrue(AchievementService.isWardenNemesisEquipped(p1));
+            assertFalse(service.tryGrantWardenNemesisCore(p2,0.10));
+            assertTrue(service.tryGrantWardenNemesisCore(p2,0.09999));
+            assertFalse(service.tryGrantWardenNemesisCore(p2,0.0));
+            assertFalse(service.hasWardenNemesisEquipped(p2)); // earned, not auto-equipped
+            assertTrue(titles.equipTitle(p2,AchievementService.TITLE_WARDEN_NEMESIS).success());
+            assertTrue(service.hasWardenNemesisEquipped(p2));
 
 			// 2. Solo barehand Warden fight tracker: pure solo barehand passes
 			UUID warden1 = UUID.randomUUID();
@@ -114,6 +120,21 @@ final class AchievementRegressionTest {
 			assertEquals(5.0f, AchievementService.WARDEN_NEMESIS_DAMAGE_MULT, 1e-6f);
 		}
 	}
+
+    @Test
+    void progressionTitlesCannotBeRemovedAndInvalidAchievementRewardIsRejected() throws Exception {
+        try (DatabaseManager db = new DatabaseManager(tempDir.resolve("titles.db"))) {
+            TitleService titles = new TitleService(db);
+            AchievementService service = new AchievementService(db,new EconomyService(db),titles);
+            assertFalse(titles.deleteTitle(AchievementService.TITLE_WARDEN_NEMESIS).success());
+            assertFalse(titles.deleteTitle("warden_barehand").success());
+            assertFalse(service.create("missing", "missing reward", "", "not_a_title", 0, "minecraft:paper").success());
+            UUID p=UUID.randomUUID();
+            assertTrue(service.unlockCore(p,"tester",AchievementService.ACH_WARDEN_BAREHAND).isPresent());
+            assertTrue(service.unlockCore(p,"tester",AchievementService.ACH_WARDEN_BAREHAND).isEmpty());
+            assertEquals(1,titles.getOwnedTitles(p).stream().filter(t->t.def().key().equals("warden_barehand")).count());
+        }
+    }
 
 	private void writeHeartCount(DatabaseManager db, UUID player, int count) {
 		db.inTransactionVoid(conn -> {

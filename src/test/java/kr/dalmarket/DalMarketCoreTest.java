@@ -107,6 +107,22 @@ class DalMarketCoreTest {
 	}
 
 	@Test
+	void joinBannerRequiresEquippedAnnouncingTitleEvenForFameLeader() {
+		UUID p=UUID.randomUUID();
+		bounties.setFame(p,"Leader",200_000_000L);
+		assertTrue(bounties.getExclusiveFameTitle(p).isPresent());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.grantTitle(p,"warden_nemesis",false).success());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.equipTitle(p,"warden_nemesis").success());
+		assertEquals("warden_nemesis",titles.getJoinAnnouncementTitle(p).orElseThrow().key());
+		titles.unequipTitle(p);
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+		assertTrue(titles.grantTitle(p,"moon",true).success());
+		assertTrue(titles.getJoinAnnouncementTitle(p).isEmpty());
+	}
+
+	@Test
 	void economyTransferAndRankingAndValidation() {
 		UUID a = UUID.randomUUID();
 		UUID b = UUID.randomUUID();

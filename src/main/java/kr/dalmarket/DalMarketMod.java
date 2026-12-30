@@ -106,7 +106,7 @@ public class DalMarketMod implements ModInitializer {
 	private kr.dalmarket.ui.LunaExtras extras;
 
 	private final Map<UUID, Long> joinAnnounceCooldowns = new ConcurrentHashMap<>();
-	private record DelayedJoinBanner(int triggerTick, Component banner) {}
+	private record DelayedJoinBanner(int triggerTick, UUID uuid, String titleKey, Component banner) {}
 	private final java.util.List<DelayedJoinBanner> pendingJoinBanners = new java.util.concurrent.CopyOnWriteArrayList<>();
 	private int schedulerTicks = 0;
 
@@ -220,10 +220,8 @@ public class DalMarketMod implements ModInitializer {
 			sidebar.refreshNow(p);
 
 			// Flashy title join announcement (60s anti-spam cooldown)
-			bounties.getExclusiveFameTitle(p.getUUID())
-				.or(() -> titles.getEquippedTitle(p.getUUID()))
+			titles.getJoinAnnouncementTitle(p.getUUID())
 				.ifPresent(titleDef -> {
-					if (!titleDef.joinAnnounce()) return;
 					long now = System.currentTimeMillis();
 					Long cd = joinAnnounceCooldowns.get(p.getUUID());
 					if (cd != null && cd > now) return;
@@ -235,7 +233,7 @@ public class DalMarketMod implements ModInitializer {
 						.append(Component.literal(" " + p.getName().getString()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
 						.append(Component.literal("님이 서버에 입장하셨습니다!").withStyle(ChatFormatting.YELLOW));
 					// Delay 20 ticks (1s) so the joining player is fully registered & loaded and sees their own arrival banner too!
-					pendingJoinBanners.add(new DelayedJoinBanner(schedulerTicks + 20, banner));
+					pendingJoinBanners.add(new DelayedJoinBanner(schedulerTicks + 20, p.getUUID(), titleDef.key(), banner));
 				});
 
 			// Notify online friends
@@ -248,6 +246,7 @@ public class DalMarketMod implements ModInitializer {
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			ServerPlayer p = handler.getPlayer();
+			pendingJoinBanners.removeIf(b -> b.uuid().equals(p.getUUID()));
 			// Safe disconnect order: trades.cancelForPlayer -> vaults.flushAndClose -> combat-log dropAll/kill -> afkWelcome.onPlayerQuit
 			trades.cancelForPlayer(p, p.getName().getString() + "님이 접속을 종료했습니다.");
 			vaults.flushAndClose(p);
@@ -481,6 +480,8 @@ public class DalMarketMod implements ModInitializer {
 				for (DelayedJoinBanner djb : pendingJoinBanners) {
 					if (schedulerTicks >= djb.triggerTick()) {
 						pendingJoinBanners.remove(djb);
+						if (server.getPlayerList().getPlayer(djb.uuid()) == null ||
+							titles.getJoinAnnouncementTitle(djb.uuid()).filter(t -> t.key().equals(djb.titleKey())).isEmpty()) continue;
 						for (ServerPlayer online : server.getPlayerList().getPlayers()) {
 							online.sendSystemMessage(djb.banner());
 						}

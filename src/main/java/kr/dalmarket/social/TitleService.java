@@ -247,6 +247,11 @@ public final class TitleService {
 		});
 	}
 
+	/** Only explicitly equipped, announcement-enabled titles may trigger a join banner. */
+	public Optional<TitleDef> getJoinAnnouncementTitle(UUID uuid) {
+		return getEquippedTitle(uuid).filter(TitleDef::joinAnnounce);
+	}
+
 	public Optional<TitleDef> getEquippedTitle(UUID playerUuid) {
 		return db.inTransaction(conn -> {
 			try (PreparedStatement ps = conn.prepareStatement("""

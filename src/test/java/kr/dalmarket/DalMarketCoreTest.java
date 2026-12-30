@@ -856,6 +856,9 @@ class DalMarketCoreTest {
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_shop.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_summon.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/icon_friend.json"));
+			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_angel_heart_max.json"));
+			assertNotNull(zf.getEntry("assets/angel/models/item/heart_2d.json"));
+			assertNotNull(zf.getEntry("assets/angel/textures/item/heart_2d.png"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_warden_barehand.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/items/ui/ach_all_legend.json"));
 			assertNotNull(zf.getEntry("assets/dalmarket/textures/item/ui/ach_all_legend.png"));

@@ -139,7 +139,7 @@ public final class DalMarketScreens {
 	private void card(InteractiveGui gui,int r0,int c0,int r1,int c1,Item item,String label,Consumer<ServerPlayer> action){
 		InteractiveGui.ClickHandler handler=(p,b,i)->action.accept(p);
 		ItemStack hit=named(item,label,0xA9C9FF,List.of());
-		gui.setWideButton(r0,c0,r1,c1,hit,handler);
+		gui.setButton(((r0+r1)/2)*9+(c0+c1)/2,hit,handler);
 	}
 	private void btn(InteractiveGui gui,int slot,Item item,String label,Consumer<ServerPlayer> action){
 		gui.setButton(slot,named(item,label,0xA9C9FF,List.of()),(p,b,i)->action.accept(p));
@@ -218,8 +218,8 @@ public final class DalMarketScreens {
 	}
  
 	private void mainCard(InteractiveGui gui,int r0,int c0,int r1,int c1,Item item,String title,boolean rp,Consumer<ServerPlayer> action){
-		gui.setWideButton(r0,c0,r1,c1,UiTheme.wideHitbox(title,0xA9C9FF,List.of(),rp,item),(p,b,i)->action.accept(p));
-		if(!rp)gui.setButton(r0*9+c0,named(item,title,0xA9C9FF,List.of()),(p,b,i)->action.accept(p));
+		if(rp)gui.setWideButton(r0,c0,r1,c1,UiTheme.wideHitbox(title,0xA9C9FF,List.of(),rp,item),(p,b,i)->action.accept(p));
+		if(!rp)gui.setButton(((r0+r1)/2)*9+(c0+c1)/2,named(item,title,0xA9C9FF,List.of()),(p,b,i)->action.accept(p));
 	}
 	public void openShopMenu(ServerPlayer p){
 		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_LUNA_SHOP,"달빛상회",rp));
@@ -256,9 +256,9 @@ public final class DalMarketScreens {
 		back(gui,this::openHub);gui.open(p);
 	}
 	private void openSocialMenu(ServerPlayer p){
-		InteractiveGui gui=panel("친구·팀");
-		card(gui,1,0,3,4,Items.PLAYER_HEAD,"친구",q->openFriends(q,FriendsTab.MY_FRIENDS,0));
-		card(gui,1,5,3,8,Items.COMPASS,"팀",this::openTeam);
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_SOCIAL_HUB,"친구·팀",rp));
+		mainCard(gui,1,0,3,4,Items.PLAYER_HEAD,"친구",rp,q->openFriends(q,FriendsTab.MY_FRIENDS,0));
+		mainCard(gui,1,5,3,8,Items.COMPASS,"팀",rp,this::openTeam);
 		back(gui,this::openMyHome);gui.open(p);
 	}
 	public void openCheckIn(ServerPlayer p){
@@ -266,7 +266,7 @@ public final class DalMarketScreens {
 		int today=ci.nextDayIndex();
 		for(int i=0;i<7;i++){
 			boolean done=(i+1<today)||(ci.checkedInToday()&&i+1==today);
-			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,i==6?List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1),UiTheme.line("무료 뽑기 티켓 1장 + 루나의 단골 칭호",0xF6D986)):List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
+			gui.setDisplay(10+i,named(done?Items.EMERALD:(i==6?Items.NETHER_STAR:Items.GOLD_INGOT),(i+1)+"일차 · "+EconomyService.formatMoney(QuestService.STREAK_REWARDS[i]),done?0x86EFAC:0xF6D986,i==6?List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1),UiTheme.line("무료 뽑기 티켓 1장 + 루나의 단골 칭호 · 천사의 심장 1%",0xF6D986)):List.of(UiTheme.line(done?"수령 완료":"출석 보상",0xCBD5E1))));
 		}
 		card(gui,3,2,4,6,ci.checkedInToday()?Items.EMERALD:Items.CLOCK,ci.checkedInToday()?"오늘 출석 완료":"오늘 출석하기",q->{var r=quests.checkIn(q.getUUID(),q.getName().getString());msg(q,r.message(),r.success());if(r.success()&&r.newStreak()==7){AngelHeartService.tryDropToMail(q,auction,AngelHeartService.CHECKIN_7DAY_DROP_CHANCE,"7일 연속 출석");}sidebar.refreshNow(q);openCheckIn(q);});
 		back(gui,this::openHub);gui.open(p);
@@ -286,17 +286,17 @@ public final class DalMarketScreens {
 		back(gui,this::openMyHome);gui.open(p);
 	}
 	public void openMailMenu(ServerPlayer p){
-		InteractiveGui gui=panel("우편함");card(gui,1,0,4,4,Items.CHEST_MINECART,"서버 우편",q->openMarket(q,MarketTab.MAIL,0));
-		card(gui,1,5,4,8,Items.BOOK,"개인 우편",q->openPersonalMail(q,0));
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_MAIL_HUB,"우편함",rp));mainCard(gui,1,0,4,4,Items.CHEST_MINECART,"서버 우편",rp,q->openMarket(q,MarketTab.MAIL,0));
+		mainCard(gui,1,5,4,8,Items.BOOK,"개인 우편",rp,q->openPersonalMail(q,0));
 		back(gui,this::openHub);gui.open(p);
 	}
 	public void openGuildMenu(ServerPlayer p){
-		InteractiveGui gui=panel("길드");
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(guilds.getGuildByPlayer(p.getUUID()).isPresent()?UiTheme.GUI_GUILD_MEMBER:UiTheme.GUI_GUILD_GUEST,"길드",rp));
 		if(guilds.getGuildByPlayer(p.getUUID()).isPresent()){
-			card(gui,1,0,3,4,Items.SHIELD,"길드",this::openGuild);
-			card(gui,1,5,3,8,Items.ENDER_CHEST,"금고",this::openGuildVaultMenu);
-		}else card(gui,1,0,3,8,Items.SHIELD,"길드 가입",q->openGuildList(q,0));
-		card(gui,4,0,4,8,Items.DIAMOND_SWORD,"현상수배",this::openBountyBoard);back(gui,this::openHub);gui.open(p);
+			mainCard(gui,1,0,3,4,Items.SHIELD,"길드",rp,this::openGuild);
+			mainCard(gui,1,5,3,8,Items.ENDER_CHEST,"금고",rp,this::openGuildVaultMenu);
+		}else mainCard(gui,1,0,3,8,Items.SHIELD,"길드 가입",rp,q->openGuildList(q,0));
+		mainCard(gui,4,0,4,8,Items.DIAMOND_SWORD,"현상수배",rp,this::openBountyBoard);back(gui,this::openHub);gui.open(p);
 	}
 
 	// =========================================================================
@@ -565,14 +565,14 @@ public final class DalMarketScreens {
 	}
 	private void openGuildVaultMenu(ServerPlayer p){
 		var opt=guilds.getGuildByPlayer(p.getUUID());if(opt.isEmpty()){openGuildMenu(p);return;}
-		InteractiveGui gui=panel("길드 금고");card(gui,1,0,4,4,Items.GOLD_INGOT,"공동 자금",this::openGuildMoney);
-		card(gui,1,5,4,8,Items.ENDER_CHEST,"공동 창고",q->openGuildItems(q,0));back(gui,this::openGuildMenu);gui.open(p);
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_GUILD_SAFE,"길드 금고",rp));mainCard(gui,1,0,4,4,Items.GOLD_INGOT,"공동 자금",rp,this::openGuildMoney);
+		mainCard(gui,1,5,4,8,Items.ENDER_CHEST,"공동 창고",rp,q->openGuildItems(q,0));back(gui,this::openGuildMenu);gui.open(p);
 	}
 	private void openGuildMoney(ServerPlayer p){
 		var g=guilds.getGuildByPlayer(p.getUUID()).orElse(null);if(g==null){openGuildMenu(p);return;}
-		InteractiveGui gui=panel("공동 자금");gui.setDisplay(13,named(Items.GOLD_BLOCK,EconomyService.formatMoney(g.vaultBalance()),0xF6D986,List.of()));
-		card(gui,3,1,4,3,Items.EMERALD,"입금",q->inputNumber(q,"입금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.depositVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
-		card(gui,3,5,4,7,Items.GOLD_INGOT,"출금 · 길드장",q->inputNumber(q,"출금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.withdrawVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
+		boolean rp=rp(p);InteractiveGui gui=new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_GUILD_MONEY,"공동 자금",rp));gui.setDisplay(13,named(Items.GOLD_BLOCK,EconomyService.formatMoney(g.vaultBalance()),0xF6D986,List.of()));
+		mainCard(gui,3,1,4,3,Items.EMERALD,"입금",rp,q->inputNumber(q,"입금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.depositVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
+		mainCard(gui,3,5,4,7,Items.GOLD_INGOT,"출금 · 길드장",rp,q->inputNumber(q,"출금 금액",1,Long.MAX_VALUE/10,(a,n)->{var r=guilds.withdrawVault(a.getUUID(),a.getName().getString(),n);msg(a,r.message(),r.success());openGuildMoney(a);},this::openGuildMoney));
 		back(gui,this::openGuildVaultMenu);gui.open(p);
 	}
 	private void openGuildItems(ServerPlayer p,int page){
@@ -725,10 +725,10 @@ public final class DalMarketScreens {
 			), rp, Items.DIAMOND_SWORD), (p, b, i) -> openSummonConfirm(p));
 		}
 
-		btn(gui,45,Items.ARROW,"길드 메뉴",this::openGuildMenu);
-		btn(gui,47,Items.PLAYER_HEAD,"길드원 초대",q->choosePlayer(q,"길드원 초대",(a,b)->{var r=guilds.invitePlayer(a.getUUID(),a.getName().getString(),b.getUUID());msg(a,r.message(),r.success());if(r.success())b.sendSystemMessage(Component.literal(a.getName().getString()+"님의 길드 초대 ").append(Component.literal("[수락]").withStyle(Style.EMPTY.withColor(0x86EFAC).withClickEvent(new ClickEvent.RunCommand("/길드 수락")))));openGuild(a);},this::openGuild));
-		btn(gui,49,Items.COMPARATOR,"길드 관리",this::openGuildManage);
-		btn(gui,53,Items.ENDER_CHEST,"금고",this::openGuildVaultMenu);
+		mainCard(gui,5,0,5,1,Items.ARROW,"길드 메뉴",rp,this::openGuildMenu);
+		mainCard(gui,5,2,5,3,Items.PLAYER_HEAD,"길드원 초대",rp,q->choosePlayer(q,"길드원 초대",(a,b)->{var r=guilds.invitePlayer(a.getUUID(),a.getName().getString(),b.getUUID());msg(a,r.message(),r.success());if(r.success())b.sendSystemMessage(Component.literal(a.getName().getString()+"님의 길드 초대 ").append(Component.literal("[수락]").withStyle(Style.EMPTY.withColor(0x86EFAC).withClickEvent(new ClickEvent.RunCommand("/길드 수락")))));openGuild(a);},this::openGuild));
+		mainCard(gui,5,4,5,5,Items.COMPARATOR,"길드 관리",rp,this::openGuildManage);
+		mainCard(gui,5,6,5,8,Items.ENDER_CHEST,"금고",rp,this::openGuildVaultMenu);
 
 		gui.open(player);
 	}
@@ -1086,7 +1086,7 @@ public final class DalMarketScreens {
 		long todayEarned = skills.getTodayBonusEarned(player.getUUID());
 		int totalLevel = list.stream().mapToInt(SkillService.SkillProgress::level).sum();
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "내 생활 스킬 · 종합 Lv." + totalLevel, rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "내 생활 스킬 · 종합 Lv." + totalLevel, rp));
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_rank", "생활 스킬 요약", 0xFACC15, List.of(
 			UiTheme.kvLine("종합 레벨", "Lv." + totalLevel + " / " + (SkillService.MAX_LEVEL * 4), 0x4ADE80),
@@ -1101,8 +1101,8 @@ public final class DalMarketScreens {
 			UiTheme.line("• 광석 섬세한 손길 / 설치 블록 재채굴은 제외", 0x94A3B8)
 		), rp, Items.BOOK));
 
-		gui.setButton(8, UiTheme.iconButton("icon_rank", "생활 스킬 랭킹 보기", 0xFACC15, List.of(
-			UiTheme.line("▸ 클릭하여 명예의 전당(스킬) 열기", 0x4ADE80)
+		gui.setButton(8, UiTheme.iconButton("icon_rank", "통합 레벨 랭킹 보기", 0xFACC15, List.of(
+			UiTheme.line("▸ 클릭하여 명예의 전당(레벨) 열기", 0x4ADE80)
 		), rp, Items.GOLDEN_PICKAXE), (p, b, i) -> openHallOfFame(p, RankTab.LEVEL));
 
 		int[] slots = {19, 21, 23, 25};
@@ -1292,7 +1292,7 @@ public final class DalMarketScreens {
 		}
 		boolean rp = rp(admin);
 		MinecraftServer server = admin.level().getServer();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_MARKET, "어드민 관리 대시보드", rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "어드민 관리 대시보드", rp));
 
 		// Row 0: Server-wide quick controls
 		gui.setButton(0, UiTheme.iconButton("icon_trend_flat", "전체 시세 기본가 초기화", 0xFACC15, List.of(
@@ -1384,7 +1384,7 @@ public final class DalMarketScreens {
 		boolean rp = rp(admin);
 		long bal = economy.getBalance(target.getUUID());
 		String tName = target.getName().getString();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "유저 관리 · " + tName, rp))
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "유저 관리 · " + tName, rp))
 			.withKey("admin_player_" + target.getUUID());
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_wallet", tName, 0xFACC15, List.of(
@@ -1624,7 +1624,7 @@ public final class DalMarketScreens {
 		int safePage = Math.max(0, Math.min(page, maxPage));
 		int start = safePage * perPage;
 
-		InteractiveGui gui = panel("달빛상회 업적 (" + completed + "/" + all.size() + ")")
+		InteractiveGui gui = new InteractiveGui(6,UiTheme.containerTitle(UiTheme.GUI_DETAILS,"업적 (" + completed + "/" + all.size() + ")",rp))
 			.withKey("achievements_" + safePage);
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_rank", "내 업적 달성 현황", 0xFACC15, List.of(
@@ -1674,7 +1674,7 @@ public final class DalMarketScreens {
 			gui.setDisplay(slot, card);
 		}
 
-		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("마이홈으로", 0x5EEAD4, List.of(), false, Items.ARROW), (p, b, i) -> openMyHome(p));
+		gui.setWideButton(5, 0, 5, 1, UiTheme.wideHitbox("마이홈으로", 0x5EEAD4, List.of(), rp, Items.ARROW), (p, b, i) -> openMyHome(p));
 		if (safePage > 0) {
 			gui.setButton(48, UiTheme.iconButton("icon_prev", "이전 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openAchievements(p, safePage - 1));
@@ -1683,7 +1683,7 @@ public final class DalMarketScreens {
 			gui.setButton(50, UiTheme.iconButton("icon_next", "다음 페이지", 0xFACC15, List.of(), rp, Items.SPECTRAL_ARROW),
 				(p, b, i) -> openAchievements(p, safePage + 1));
 		}
-		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), false, Items.BARRIER), (p, b, i) -> p.closeContainer());
+		gui.setWideButton(5, 7, 5, 8, UiTheme.wideHitbox("닫기", 0xF87171, List.of(), rp, Items.BARRIER), (p, b, i) -> p.closeContainer());
 		gui.openOrRefresh(player);
 	}
 
@@ -1691,7 +1691,7 @@ public final class DalMarketScreens {
 		if (!ServerHudManager.isAdmin(admin) || target == null) return;
 		boolean rp = rp(admin);
 		String tName = target.getName().getString();
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "칭호 관리 · " + tName, rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "칭호 관리 · " + tName, rp));
 
 		List<TitleService.TitleDef> all = titles.listAllTitles();
 		var ownedSet = titles.getOwnedTitles(target.getUUID()).stream().map(o -> o.def().key()).collect(java.util.stream.Collectors.toSet());
@@ -1729,7 +1729,7 @@ public final class DalMarketScreens {
 
 	public void openMyTitles(ServerPlayer player) {
 		boolean rp = rp(player);
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_SHOP, "내 보유 칭호", rp))
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "내 보유 칭호", rp))
 			.withKey("my_titles");
 		List<TitleService.OwnedTitle> owned = titles.getOwnedTitles(player.getUUID());
 
@@ -1748,7 +1748,7 @@ public final class DalMarketScreens {
 			gui.setButton(slot, UiTheme.iconButton(ot.equipped() ? "icon_rank" : "icon_accept",
 				"[" + ot.def().displayText() + "]", ot.def().rgb(), List.of(
 					UiTheme.kvLine("상태", ot.equipped() ? "★ 장착 중" : "보유 중", ot.equipped() ? 0xFACC15 : 0x4ADE80),
-					UiTheme.line("▸ 클릭하여 장착", 0x5EEAD4)
+					UiTheme.line(AchievementService.TITLE_WARDEN_NEMESIS.equals(ot.def().key()) ? "워든 어둠 면역 · 워든 대상 피해 5배" : "▸ 클릭하여 장착", 0x5EEAD4)
 				), rp, Items.NAME_TAG), (p, b, in) -> {
 				var res = titles.equipTitle(p.getUUID(), ot.def().key());
 				hud.syncRoleTeam(p);
@@ -1789,7 +1789,7 @@ public final class DalMarketScreens {
 		List<GuildService.ActiveBuff> activeBuffs = guilds.getActiveBuffs(g.id());
 		long cdMs = guilds.getBuffCooldownRemainingMs(g.id());
 
-		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_GUILD, "길드 금고 버프 · " + g.name(), rp));
+		InteractiveGui gui = new InteractiveGui(6, UiTheme.containerTitle(UiTheme.GUI_DETAILS, "길드 금고 버프 · " + g.name(), rp));
 
 		gui.setDisplay(0, UiTheme.iconButton("icon_vault", "길드 금고 잔액", 0xFACC15, List.of(
 			UiTheme.kvLine("보유 금고", EconomyService.formatMoney(g.vaultBalance()), 0x4ADE80),
@@ -1886,7 +1886,7 @@ public final class DalMarketScreens {
 
 		// Slot 34: All-3-Complete Bonus
 		List<Component> bonusLore = List.of(
-			UiTheme.line("오늘의 일일 퀘스트 3개를 모두 완료하면 지급!", 0xCBD5E1),
+			UiTheme.line("퀘스트 3개 완료 후 수령 시 천사의 심장 0.3%", 0xCBD5E1),
 			UiTheme.kvLine("올클리어 보너스", EconomyService.formatMoney(QuestService.ALL_COMPLETE_BONUS), 0xFACC15),
 			UiTheme.line(allBonusClaimed ? "✔ 오늘 보너스 수령 완료" : (allDone ? "▸ 클릭하여 보너스 수령!" : "3개 모두 완료 필요"),
 				allBonusClaimed ? 0x64748B : (allDone ? 0x4ADE80 : 0x94A3B8))

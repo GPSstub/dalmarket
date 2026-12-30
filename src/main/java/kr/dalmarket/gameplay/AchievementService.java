@@ -193,6 +193,11 @@ public final class AchievementService {
 				}
 				ps.executeBatch();
 			}
+			try (PreparedStatement q=conn.prepareStatement("UPDATE achievements SET description=? WHERE ach_key=? AND is_builtin=1")) {
+				q.setString(1,(String)builtins[0][2]);
+				q.setString(2,ACH_WARDEN_BAREHAND);
+				q.executeUpdate();
+			}
 		});
 	}
 
@@ -732,6 +737,7 @@ public final class AchievementService {
 			&& !sp.isCreative()
 			&& !sp.isSpectator()
 			&& source.isDirect()
+			&& source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
 			&& sp.getMainHandItem().isEmpty()) {
 			attackerUuid = sp.getUUID();
 			validHit = true;
@@ -775,7 +781,7 @@ public final class AchievementService {
 		if (killer == null || source == null
 			|| killer.isCreative() || killer.isSpectator()
 			|| !killer.getMainHandItem().isEmpty()
-			|| !source.isDirect()) {
+			|| !source.isDirect() || !source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)) {
 			clearWardenFight(warden.getUUID());
 			return;
 		}

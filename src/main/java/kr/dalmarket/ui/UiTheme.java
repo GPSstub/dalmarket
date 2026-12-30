@@ -54,6 +54,14 @@ public final class UiTheme {
 	public static final String GUI_LUNA_RANK = tiledGui(0xE3D0,4);
 	public static final String GUI_LUNA_HOME = tiledGui(0xE3E0,4);
 
+	public static final String GUI_GUILD_MEMBER = tiledGui(0xE500,4);
+	public static final String GUI_GUILD_GUEST = tiledGui(0xE510,4);
+	public static final String GUI_GUILD_SAFE = tiledGui(0xE520,4);
+	public static final String GUI_MAIL_HUB = tiledGui(0xE530,4);
+	public static final String GUI_SOCIAL_HUB = tiledGui(0xE540,4);
+	public static final String GUI_DETAILS = tiledGui(0xE550,4);
+	public static final String GUI_GUILD_MONEY = tiledGui(0xE560,4);
+
 	private static String tiledGui(int baseCodePoint, int tileRows) {
 		StringBuilder sb = new StringBuilder();
 		int idx = 0;

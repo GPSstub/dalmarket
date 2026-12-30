@@ -173,7 +173,7 @@ public class DalMarketMod implements ModInitializer {
 			quests.pruneOldQuests(7);
 			guilds.pruneExpiredBuffs();
 			webAdmin.start(server);
-			LOGGER.info("DalMarket (달빛상회) 5.0 ready on Minecraft 26.3!");
+			LOGGER.info("DalMarket (달빛상회) 6.0.1 ready on Minecraft 26.3!");
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			// Safe shutdown order: cancel trades -> flush open vaults -> stop web admin -> close SQLite DB
@@ -489,7 +489,7 @@ public class DalMarketMod implements ModInitializer {
 			}
 			if (schedulerTicks % 20 == 0) { // Clear lingering Darkness if player equipped [워든 대항마]
 				for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
-					if (achievements.hasWardenNemesisEquipped(sp.getUUID()) && sp.hasEffect(MobEffects.DARKNESS)) {
+					if (sp.hasEffect(MobEffects.DARKNESS) && achievements.hasWardenNemesisEquipped(sp.getUUID())) {
 						sp.removeEffect(MobEffects.DARKNESS);
 					}
 				}
